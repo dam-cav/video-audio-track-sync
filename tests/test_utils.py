@@ -39,8 +39,16 @@ def test_probes_video_and_audio_streams(video):
     assert get_audio_ext(video) == "flac"
 
 
-def test_delete_frame_cache_files_removes_frames_and_time_file(tmp_path):
-    for name in ["img00001.jpg", "img00002.jpg", "time.txt", "keep.jpg", "notes.txt"]:
+def test_delete_frame_cache_files_removes_frames_and_time_files(tmp_path):
+    for name in [
+        "img00001.jpg",
+        "img002.jpg",
+        "time.txt",
+        "start_time.txt",
+        "end_time.txt",
+        "keep.jpg",
+        "notes.txt",
+    ]:
         (tmp_path / name).touch()
 
     delete_frame_cache_files(tmp_path)

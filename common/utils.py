@@ -17,9 +17,13 @@ def delete_frame_cache_files(directory_path):
     # List all files in the directory
     files = os.listdir(directory_path)
 
-    # Iterate through the files and delete JPG files
+    # Delete the frame images and the scene time files written by ffmpeg
     for file in files:
-        if file.startswith("img") and file.endswith(".jpg") or file == "time.txt":
+        if (file.startswith("img") and file.endswith(".jpg")) or file in (
+            "time.txt",
+            "start_time.txt",
+            "end_time.txt",
+        ):
             file_path = os.path.join(directory_path, file)
             os.remove(file_path)
 
