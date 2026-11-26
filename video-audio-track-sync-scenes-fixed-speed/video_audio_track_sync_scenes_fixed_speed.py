@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from common.utils import (
     command_line,
     delete_frame_cache_files,
+    ffprobe_path,
     get_audio_hz,
     get_duration,
     get_fps,
@@ -30,6 +31,7 @@ def capture_frame_info(
     video_pos_per_frame,
     edges_frame_search_minutes,
     ffmpeg_script,
+    ffprobe,
 ):
     print("Getting video new scene frame information via ffmpeg...")
     # check just first and last edges_frame_search_minutes min (ex: 60 * 15 min = 900 seconds)
@@ -52,7 +54,7 @@ def capture_frame_info(
             if match:
                 matches.append(match)
 
-    duration = get_duration(video_path)
+    duration = get_duration(video_path, ffprobe)
 
     start_matches_len = len(matches)
     ss_end_frame_search = duration - search_range
@@ -124,11 +126,17 @@ def main():
         default=30,
     )
 
-    parser.add_argument("-ff", "--ffmpeg", help="ffmpeg binary path", default="ffmpeg")
+    parser.add_argument(
+        "-ff",
+        "--ffmpeg",
+        help="ffmpeg binary path; ffprobe is taken from the same folder",
+        default="ffmpeg",
+    )
 
     ARGS = parser.parse_args()
 
     ffmpeg_script = ARGS.ffmpeg
+    ffprobe = ffprobe_path(ffmpeg_script)
 
     source_path = ARGS.source_path
     target_path = ARGS.target_path
@@ -157,14 +165,14 @@ def main():
     delete_frame_cache_files(target_frames_folder)
 
     # Get FPS and TBN for the source video
-    source_fps = get_fps(source_path)
-    source_tbn = get_tbn(source_path)
+    source_fps = get_fps(source_path, ffprobe)
+    source_tbn = get_tbn(source_path, ffprobe)
     source_pos_per_frame = source_tbn / source_fps
-    source_audio_hz = get_audio_hz(source_path)
+    source_audio_hz = get_audio_hz(source_path, ffprobe)
 
     # Get FPS and TBN for the target video
-    target_fps = get_fps(target_path)
-    target_tbn = get_tbn(target_path)
+    target_fps = get_fps(target_path, ffprobe)
+    target_tbn = get_tbn(target_path, ffprobe)
     target_pos_per_frame = target_tbn / target_fps
 
     # Print the FPS and TBN for both videos
@@ -187,6 +195,7 @@ def main():
         video_pos_per_frame=source_pos_per_frame,
         edges_frame_search_minutes=edges_frame_search_minutes,
         ffmpeg_script=ffmpeg_script,
+        ffprobe=ffprobe,
     )
     target_frame_info = capture_frame_info(
         video_path=target_path,
@@ -197,6 +206,7 @@ def main():
         video_pos_per_frame=target_pos_per_frame,
         edges_frame_search_minutes=edges_frame_search_minutes,
         ffmpeg_script=ffmpeg_script,
+        ffprobe=ffprobe,
     )
 
     open_folder(source_frames_folder)

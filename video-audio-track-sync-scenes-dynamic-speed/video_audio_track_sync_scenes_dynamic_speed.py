@@ -19,6 +19,7 @@ from common.twins import add_manual_twins, describe_frame_infos, find_twin_frame
 from common.utils import (
     command_line,
     delete_frame_cache_files,
+    ffprobe_path,
     format_time,
     get_audio_ext,
     get_audio_hz,
@@ -173,7 +174,12 @@ def main():
         default=30,
     )
 
-    parser.add_argument("-ff", "--ffmpeg", help="ffmpeg binary path", default="ffmpeg")
+    parser.add_argument(
+        "-ff",
+        "--ffmpeg",
+        help="ffmpeg binary path; ffprobe is taken from the same folder",
+        default="ffmpeg",
+    )
     parser.add_argument(
         "-rb", "--rubberband", help="rubberband binary path", default="rubberband"
     )
@@ -187,6 +193,7 @@ def main():
     ARGS = parser.parse_args()
 
     ffmpeg_script = ARGS.ffmpeg
+    ffprobe = ffprobe_path(ffmpeg_script)
     rubberband_script = ARGS.rubberband
 
     source_path = ARGS.source_path
@@ -219,21 +226,21 @@ def main():
     delete_frame_cache_files(source_frames_folder)
     delete_frame_cache_files(target_frames_folder)
 
-    source_audio_ext = get_audio_ext(source_path)
+    source_audio_ext = get_audio_ext(source_path, ffprobe)
 
     # Get FPS and TBN for the source video
-    source_fps = get_fps(source_path)
-    source_tbn = get_tbn(source_path)
+    source_fps = get_fps(source_path, ffprobe)
+    source_tbn = get_tbn(source_path, ffprobe)
     source_pos_per_frame = source_tbn / source_fps
-    source_audio_hz = get_audio_hz(source_path)
+    source_audio_hz = get_audio_hz(source_path, ffprobe)
     source_audio_samples_per_frame = source_audio_hz / source_fps
-    source_duration = get_duration(source_path)
+    source_duration = get_duration(source_path, ffprobe)
 
     # Get FPS and TBN for the target video
-    target_fps = get_fps(target_path)
-    target_tbn = get_tbn(target_path)
+    target_fps = get_fps(target_path, ffprobe)
+    target_tbn = get_tbn(target_path, ffprobe)
     target_pos_per_frame = target_tbn / target_fps
-    target_duration = get_duration(target_path)
+    target_duration = get_duration(target_path, ffprobe)
 
     # Print the FPS and TBN for both videos
     print()

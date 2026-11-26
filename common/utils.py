@@ -34,52 +34,80 @@ def command_line(cmd):
     return subprocess.list2cmdline(cmd) if os.name == "nt" else shlex.join(cmd)
 
 
-def probe(video_path, *args):
+def ffprobe_path(ffmpeg):
+    """The ffprobe next to the given ffmpeg, or the one on the PATH."""
+    directory, name = os.path.split(ffmpeg)
+    if not directory or "ffmpeg" not in name:
+        return "ffprobe"
+    return os.path.join(directory, name.replace("ffmpeg", "ffprobe"))
+
+
+def probe(ffprobe, video_path, *args):
     """Run ffprobe on a file and return its bare output."""
     return subprocess.check_output(
         [
-            "ffprobe", "-v", "error", *args,
+            ffprobe, "-v", "error", *args,
             "-of", "default=noprint_wrappers=1:nokey=1", str(video_path),
         ],
         text=True,
     ).strip()  # fmt: skip
 
 
-def get_fps(video_path):
+def get_fps(video_path, ffprobe="ffprobe"):
     print("Getting video fps via ffprobe...")
     fps = probe(
-        video_path, "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate"
+        ffprobe,
+        video_path,
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=r_frame_rate",
     )
     fps_numerator, fps_denominator = fps.split("/")
     return float(fps_numerator) / float(fps_denominator)
 
 
-def get_tbn(video_path):
+def get_tbn(video_path, ffprobe="ffprobe"):
     print("Getting video tbn via ffprobe...")
     tbn = probe(
-        video_path, "-select_streams", "v:0", "-show_entries", "stream=time_base"
+        ffprobe,
+        video_path,
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "stream=time_base",
     )
     return int(tbn.split("/")[1])
 
 
-def get_duration(video_path):
+def get_duration(video_path, ffprobe="ffprobe"):
     print("Getting video duration via ffprobe...")
-    return float(probe(video_path, "-show_entries", "format=duration"))
+    return float(probe(ffprobe, video_path, "-show_entries", "format=duration"))
 
 
-def get_audio_hz(video_path):
+def get_audio_hz(video_path, ffprobe="ffprobe"):
     print("Getting audio hz via ffprobe...")
     return int(
         probe(
-            video_path, "-select_streams", "a:0", "-show_entries", "stream=sample_rate"
+            ffprobe,
+            video_path,
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=sample_rate",
         )
     )
 
 
-def get_audio_ext(video_path):
+def get_audio_ext(video_path, ffprobe="ffprobe"):
     print("Getting video audio extension via ffprobe...")
     return probe(
-        video_path, "-select_streams", "a:0", "-show_entries", "stream=codec_name"
+        ffprobe,
+        video_path,
+        "-select_streams",
+        "a:0",
+        "-show_entries",
+        "stream=codec_name",
     )
 
 

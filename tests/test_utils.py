@@ -7,6 +7,7 @@ import pytest
 from common.utils import (
     command_line,
     delete_frame_cache_files,
+    ffprobe_path,
     format_time,
     get_audio_ext,
     get_audio_hz,
@@ -89,3 +90,17 @@ def test_command_line_quotes_arguments_for_the_shell():
         assert command == 'ffmpeg -i "it\'s a $file.mkv" out.wav'
     else:
         assert command == "ffmpeg -i 'it'\"'\"'s a $file.mkv' out.wav"
+
+
+@pytest.mark.parametrize(
+    ("ffmpeg", "expected"),
+    [
+        ("ffmpeg", "ffprobe"),
+        ("/opt/ffmpeg/bin/ffmpeg", "/opt/ffmpeg/bin/ffprobe"),
+        ("/opt/bin/ffmpeg.exe", "/opt/bin/ffprobe.exe"),
+        ("/opt/bin/ffmpeg-7", "/opt/bin/ffprobe-7"),
+        ("/opt/bin/avconv", "ffprobe"),
+    ],
+)
+def test_ffprobe_path(ffmpeg, expected):
+    assert ffprobe_path(ffmpeg) == expected

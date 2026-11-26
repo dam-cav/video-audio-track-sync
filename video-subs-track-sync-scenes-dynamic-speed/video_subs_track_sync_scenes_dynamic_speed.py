@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from common.twins import add_manual_twins, describe_frame_infos, find_twin_frames
 from common.utils import (
     delete_frame_cache_files,
+    ffprobe_path,
     format_time,
     get_duration,
     get_fps,
@@ -169,11 +170,17 @@ def main():
         default=30,
     )
 
-    parser.add_argument("-ff", "--ffmpeg", help="ffmpeg binary path", default="ffmpeg")
+    parser.add_argument(
+        "-ff",
+        "--ffmpeg",
+        help="ffmpeg binary path; ffprobe is taken from the same folder",
+        default="ffmpeg",
+    )
 
     ARGS = parser.parse_args()
 
     ffmpeg_script = ARGS.ffmpeg
+    ffprobe = ffprobe_path(ffmpeg_script)
 
     source_path = ARGS.source_path
     target_path = ARGS.target_path
@@ -202,14 +209,14 @@ def main():
     delete_frame_cache_files(target_frames_folder)
 
     # Get FPS and TBN for the source video
-    source_fps = get_fps(source_path)
-    source_tbn = get_tbn(source_path)
+    source_fps = get_fps(source_path, ffprobe)
+    source_tbn = get_tbn(source_path, ffprobe)
     source_pos_per_frame = source_tbn / source_fps
-    source_duration = get_duration(source_path)
+    source_duration = get_duration(source_path, ffprobe)
 
     # Get FPS and TBN for the target video
-    target_fps = get_fps(target_path)
-    target_tbn = get_tbn(target_path)
+    target_fps = get_fps(target_path, ffprobe)
+    target_tbn = get_tbn(target_path, ffprobe)
     target_pos_per_frame = target_tbn / target_fps
 
     # Print the FPS and TBN for both videos

@@ -160,6 +160,7 @@ def test_fixed_speed_frame_images_match_their_frame_info(tmp_path):
         video_pos_per_frame=200,
         edges_frame_search_minutes=1,
         ffmpeg_script="ffmpeg",
+        ffprobe="ffprobe",
     )
 
     # scene changes every 10 s in the first and in the last minute
