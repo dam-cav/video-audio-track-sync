@@ -1,109 +1,96 @@
 # video-audio-track-sync
 
-Scripts that stretch and trim the audio of a source video to match the duration of a target video.
+Scripts that stretch and trim the audio (or the subtitles) of a source video to match the timing of a target video.
 
-A common use case is adapting the audio from a video in one language to the same video in another language which has higher quality visuals and may include additional scenes that are missing in the first language version.
+A common use case is taking the audio of a video in one language and fitting it to the same video in another language that has better picture quality and may contain extra scenes missing from the first one.
 
-## What It Does
+Naming used below and in the code:
 
-- Takes a source video and a target video.
-- Shows the user images corresponding to scene changes.
-- The user selects two pairs of images that correspond between the videos (start and end).
-- Stretches and trims the source video's audio to fit the target video.
+- **source**: the video with the right language but the wrong timing; its audio or subtitles get retimed.
+- **target**: the video with the right timing.
+
+## What it does
+
+- Detects scene changes in both videos with ffmpeg and saves a frame for each one in `SOURCE_FRAMES/` and `TARGET_FRAMES/` (in the current directory).
+- Asks you to pick a pair of matching frames near the start and one near the end, using the number in the file name.
+- Stretches and trims the source audio (or subtitles) so that it fits the target video.
 
 ## Scripts
 
-There are two versions of the script based on your needs:
+Every script prints its options with `-h` / `--help`.
 
 ### `video_audio_track_sync_scenes_fixed_speed`
 
-- Takes start and end pairs of corresponding scenes.
-- Stretches the audio at a fixed speed based on the ratio of the durations between the provided points.
-- Trims or extend the beginning of the source audio to fill the initial part of the target video up to the indicated start match.
+- Looks for scene changes only in the first and last minutes of both videos (`-efsm`, 15 by default).
+- Stretches the audio at a single fixed speed, the ratio between the durations of the two picked segments.
+- Trims or pads the beginning of the source audio so that the start pair lines up.
+- Writes `<target name>_synced.opus` next to the target video.
 
-This version is simpler and faster, suitable when the two videos correspond perfectly but have different durations, so no missing scenes in either video.
+Simpler and faster; use it when the two videos have the same scenes and differ only in speed and start offset.
 
 ![fixed_speed_image](docs/video_audio_track_sync_scenes_fixed_speed.png)
 
 ```
-usage: video_audio_track_sync_scenes_fixed_speed.exe [-h] [-sp SOURCE_PATH] [-tp TARGET_PATH] [-efsm EDGES_FRAME_SEARCH_MINUTES] [-fdp FRAME_DIFF_PERCENTAGE] [-ff FFMPEG]
-
-Adjusts audio duration based on 2 safe frame pairs of videos
-
-options:
-  -h, --help            show this help message and exit
-  -sp SOURCE_PATH, --source-path SOURCE_PATH
-                        viddeo with wrong timing
-  -tp TARGET_PATH, --target-path TARGET_PATH
-                        video with right timing
-  -efsm EDGES_FRAME_SEARCH_MINUTES, --edges-frame-search-minutes EDGES_FRAME_SEARCH_MINUTES
-                        number of minutes at the beginning and end of videos to search for scene changes
-  -fdp FRAME_DIFF_PERCENTAGE, --frame-diff-percentage FRAME_DIFF_PERCENTAGE
-                        difference between frames to start a new scene
-  -ff FFMPEG, --ffmpeg FFMPEG
-                        ffmpeg binary path
+video_audio_track_sync_scenes_fixed_speed -sp source.mkv -tp target.mkv
 ```
 
 ### `video_audio_track_sync_scenes_dynamic_speed`
 
-- Detects scene changes and identifies common scenes.
-- Calculates duration differences of individual scenes between the two videos.
-- Adapts the audio to account for missing scenes within certain limits.
+- Detects scene changes over the whole videos and matches the scenes in between the picked pairs by image similarity.
+- Shows the matched pairs in a browser page, where wrong ones can be spotted and removed by index.
+- Retimes the audio scene by scene with rubberband, so it can follow speed changes and scenes missing from one of the videos (within limits).
+- Writes the retimed audio next to the target video, named after it.
 
-This advanced version is ideal for videos with dynamic speeds or missing parts, ensuring precise synchronization even with varying scene durations.
+Use it when the videos have different or varying speeds, or scenes missing from either of them.
 
 ![dynamic_speed_image](docs/video_audio_track_sync_scenes_dynamic_speed.png)
 
 ```
-usage: video_audio_track_sync_scenes_dynamic_speed.exe [-h] [-sp SOURCE_PATH] [-tp TARGET_PATH] [-scb] [-tcb] [-fdp FRAME_DIFF_PERCENTAGE] [-ff FFMPEG] [-rb RUBBERBAND] [-im IMAGEMAGICK]
-
-Adjusts audio duration based on 2 safe frame pairs of videos
-
-options:
-  -h, --help            show this help message and exit
-  -sp SOURCE_PATH, --source-path SOURCE_PATH
-                        video with wrong timing
-  -tp TARGET_PATH, --target-path TARGET_PATH
-                        video with right timing
-  -scb, --source-cut-borders
-                        need to remove black borders from source frames
-  -tcb, --target-cut-borders
-                        need to remove black borders from target frames
-  -fdp FRAME_DIFF_PERCENTAGE, --frame-diff-percentage FRAME_DIFF_PERCENTAGE
-                        difference between frames to start a new scene
-  -ff FFMPEG, --ffmpeg FFMPEG
-                        ffmpeg binary path
-  -rb RUBBERBAND, --rubberband RUBBERBAND
-                        rubberband binary path
-  -im IMAGEMAGICK, --imagemagick IMAGEMAGICK
-                        magick binary path
+video_audio_track_sync_scenes_dynamic_speed -sp source.mkv -tp target.mkv
 ```
+
+`-scb` / `-tcb` trim black borders from the source / target frames before comparing them (needs ImageMagick).
 
 ### `video_subs_track_sync_scenes_dynamic_speed`
 
-This script is almost identical to `video_audio_track_sync_scenes_dynamic_speed`, but it synchronizes subtitles instead of audio.
+Same matching as `video_audio_track_sync_scenes_dynamic_speed`, but it retimes a subtitle file instead of the audio. The output is always SubRip: `<subtitle path>.srt`.
 
 ```
-usage: video_subs_track_sync_scenes_dynamic_speed.py [-h] [-sp SOURCE_PATH] [-tp TARGET_PATH] [-ssp SOURCE_SUB_PATH] [-fdp FRAME_DIFF_PERCENTAGE] [-ff FFMPEG]
-
-Adjusts audio duration based on 2 safe frame pairs of videos
-
-options:
-  -h, --help            show this help message and exit
-  -sp SOURCE_PATH, --source-path SOURCE_PATH
-                        video with wrong timing
-  -tp TARGET_PATH, --target-path TARGET_PATH
-                        video with right timing
-  -ssp SOURCE_SUB_PATH, --source-sub-path SOURCE_SUB_PATH
-                        sub with wrong timing
-  -fdp FRAME_DIFF_PERCENTAGE, --frame-diff-percentage FRAME_DIFF_PERCENTAGE
-                        difference between frames to start a new scene
-  -ff FFMPEG, --ffmpeg FFMPEG
-                        ffmpeg binary path
+video_subs_track_sync_scenes_dynamic_speed -sp source.mkv -tp target.mkv -ssp source.ass
 ```
 
-## Required Software
+## Required software
 
-- **[ffmpeg](https://ffmpeg.org/) (mandatory)**: Used to extract scene changes, get video information (fps, ticks per second, audio frequency, duration), and perform audio conversions.
-- **[rubberband](https://breakfastquay.com/rubberband/) (mandatory for dynamic_speed audio script)**: Used for applying dynamic speed changes to audio accurately.
-- **[imagemagick](https://imagemagick.org/) (optional for dynamic_speed script)**: Used to remove black bars from the sides of videos if present.
+The scripts call these programs, which must be installed separately (or passed by path with the `-ff`, `-rb`, `-im` options):
+
+- **[ffmpeg](https://ffmpeg.org/)** and **ffprobe** (all scripts): scene detection, video information and audio conversion. The fixed-speed script uses ffmpeg's `rubberband` filter, so ffmpeg must be built with librubberband (the Debian/Ubuntu package is).
+- **[rubberband](https://breakfastquay.com/rubberband/)** command line tool (dynamic-speed audio script): applies the scene-by-scene speed changes.
+- **[ImageMagick](https://imagemagick.org/) 7**, the `magick` command (only for `-scb` / `-tcb`): removes black borders from the frames.
+
+On Debian/Ubuntu:
+
+```
+sudo apt install ffmpeg rubberband-cli imagemagick
+```
+
+On Windows, download the builds from the sites above and put them on the `PATH`.
+
+## Download
+
+The GitHub Actions workflows build each script with PyInstaller on every push to `master` and `dev`; the builds are attached to the workflow runs as artifacts.
+
+## Development
+
+The toolchain is pinned with [mise](https://mise.jdx.dev/) in `mise.toml`, which also creates a virtualenv in `.venv`:
+
+```
+mise install
+mise x -- pip install -r video-subs-track-sync-scenes-dynamic-speed/requirements.txt
+mise x -- python video-audio-track-sync-scenes-dynamic-speed/video_audio_track_sync_scenes_dynamic_speed.py --help
+```
+
+The subtitles script's `requirements.txt` is a superset of the other two.
+
+## License
+
+GPL-3.0, see [LICENSE](LICENSE).
