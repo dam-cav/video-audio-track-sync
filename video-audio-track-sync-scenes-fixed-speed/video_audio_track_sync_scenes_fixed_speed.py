@@ -64,18 +64,15 @@ def capture_frame_info(
         f"-filter_complex \"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/end_time.txt\" "
         f'-vsync vfr -start_number {len(matches)} "{output_folder}/img%03d.jpg"'
     )
-    print(ffmpeg_cmd)
     subprocess.run(ffmpeg_cmd, shell=True)
 
-    # Parse time.txt to capture frame information
+    # Parse end_time.txt to capture frame information
     frame_info = []
     with open(f"{output_folder}/end_time.txt", "r") as time_file:
         lines = time_file.readlines()
         for index, line in enumerate(lines):
             match = re.match(r"frame:(\d+)\s+pts:(\d+)\s+pts_time:(\d+.?\d*)", line)
             if match:
-                # + ss_end_frame_search * video_tbn
-                # + ss_end_frame_search
                 matches.append(match)
 
     for index, match in enumerate(matches):

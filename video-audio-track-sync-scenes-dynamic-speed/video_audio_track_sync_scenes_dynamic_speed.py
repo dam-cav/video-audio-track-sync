@@ -149,8 +149,6 @@ def find_twin_frames(
     for index, pair in enumerate(pairs):
         # if requested to use twin as main
         if reverse_main_and_twin:
-            print("reversing", pair["twin"], "and replacing it with", pair["main"])
-            print(pair)
             temp_twin = pair["twin"]
             pair["twin"] = pair["main"]
             pair["main"] = temp_twin
@@ -163,7 +161,6 @@ def find_twin_frames(
     # remove twin appearing multiple times
     for value in double_twin_indexes.values():
         if len(value) > 1:
-            print(f"Same frame indexes: {value}")
             bad_indexes += value
 
     for bad_index in sorted(bad_indexes, reverse=True):
@@ -530,15 +527,6 @@ while high_retime_index < len(timecodes) - 1:
     current_retiming = (
         timecodes[high_retime_index][1] - timecodes[high_retime_index + 1][1]
     ) / (timecodes[high_retime_index][0] - timecodes[high_retime_index + 1][0])
-    print(
-        "current_retiming",
-        current_retiming,
-        "[",
-        high_retime_index,
-        "->",
-        high_retime_index + 1,
-        "]",
-    )
     if current_retiming > 1.5:
         retimed_scene_with_target_previous_part = (
             timecodes[high_retime_index + 1][0] - timecodes[high_retime_index][0]
@@ -552,7 +540,7 @@ while high_retime_index < len(timecodes) - 1:
                     round(retimed_scene_with_target_previous_part),
                 ],
             },
-        )  # occhio ai chunk
+        )  # watch out for chunks
         high_retime_index += 1
     else:
         previous_retiming = current_retiming
