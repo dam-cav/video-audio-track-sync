@@ -93,207 +93,212 @@ def capture_frame_info(
     return frame_info
 
 
-parser = argparse.ArgumentParser(
-    description="Adjusts audio duration based on 2 safe frame pairs of videos"
-)
-
-parser.add_argument(
-    "-sp", "--source-path", help="viddeo with wrong timing", default="INPUT"
-)
-parser.add_argument(
-    "-tp", "--target-path", help="video with right timing", default="INPUT"
-)
-parser.add_argument(
-    "-efsm",
-    "--edges-frame-search-minutes",
-    help="number of minutes at the beginning and end of videos to search for scene changes",
-    type=int,
-    default=15,
-)
-parser.add_argument(
-    "-fdp",
-    "--frame-diff-percentage",
-    help="difference between frames to start a new scene",
-    type=int,
-    default=30,
-)
-
-parser.add_argument("-ff", "--ffmpeg", help="ffmpeg binary path", default="ffmpeg")
-
-ARGS = parser.parse_args()
-
-ffmpeg_script = ARGS.ffmpeg
-
-source_path = ARGS.source_path
-target_path = ARGS.target_path
-edges_frame_search_minutes = ARGS.edges_frame_search_minutes
-frame_diff_percentage = ARGS.frame_diff_percentage
-
-# Check if source_path and target_path are valid video files
-if not os.path.isfile(source_path):
-    print(f"The source video file '{source_path}' does not exist.")
-    sys.exit(1)
-
-if not os.path.isfile(target_path):
-    print(f"The target video file '{target_path}' does not exist.")
-    sys.exit(1)
-
-# Define output folders for source and target frames
-source_frames_folder = "SOURCE_FRAMES"
-target_frames_folder = "TARGET_FRAMES"
-
-# Create output folders if they don't exist
-os.makedirs(source_frames_folder, exist_ok=True)
-os.makedirs(target_frames_folder, exist_ok=True)
-
-# Clean frame directories
-delete_frame_cache_files(source_frames_folder)
-delete_frame_cache_files(target_frames_folder)
-
-# Get FPS and TBN for the source video
-source_fps = get_fps(source_path)
-source_tbn = get_tbn(source_path)
-source_pos_per_frame = source_tbn / source_fps
-source_audio_hz = get_audio_hz(source_path)
-
-# Get FPS and TBN for the target video
-target_fps = get_fps(target_path)
-target_tbn = get_tbn(target_path)
-target_pos_per_frame = round(target_tbn / target_fps)
-
-# Print the FPS and TBN for both videos
-print()
-print(
-    f"Source video - FPS: {source_fps}, TBN: {source_tbn}, PPF: {source_pos_per_frame}"
-)
-print(
-    f"Target video - FPS: {target_fps}, TBN: {target_tbn}, PPF: {target_pos_per_frame}",
-    end="\n\n",
-)
-
-# Run FFmpeg commands and capture frame information for both videos
-source_frame_info = capture_frame_info(
-    video_path=source_path,
-    output_folder=source_frames_folder,
-    frame_diff=frame_diff_percentage,
-    video_tbn=source_tbn,
-    video_fps=source_fps,
-    video_pos_per_frame=source_pos_per_frame,
-    edges_frame_search_minutes=edges_frame_search_minutes,
-    ffmpeg_script=ffmpeg_script,
-)
-target_frame_info = capture_frame_info(
-    video_path=target_path,
-    output_folder=target_frames_folder,
-    frame_diff=frame_diff_percentage,
-    video_tbn=target_tbn,
-    video_fps=target_fps,
-    video_pos_per_frame=target_pos_per_frame,
-    edges_frame_search_minutes=edges_frame_search_minutes,
-    ffmpeg_script=ffmpeg_script,
-)
-
-open_folder(source_frames_folder)
-open_folder(target_frames_folder)
-
-print()
-# Prompt the user to input the start frame index for the source video
-source_start_frame = input(
-    f"Check the {source_frames_folder} directory and enter the start frame number for the source video: "
-)
-# Prompt the user to input the start frame index for the target video
-target_start_frame = input(
-    f"Check the {target_frames_folder} directory and enter the start frame number for the target video: "
-)
-print("\n")
-
-# Convert the input values to integers
-source_start_frame = int(source_start_frame) - 1
-target_start_frame = int(target_start_frame) - 1
-
-print("Source video safe start frame info:")
-print(source_frame_info[source_start_frame])
-print("Target video safe start frame info:")
-print(target_frame_info[target_start_frame])
-print("\n")
-
-# Prompt the user to input the end frame index for the source video
-source_end_frame = input("Enter the end frame index for the source video: ")
-# Prompt the user to input the end frame index for the target video
-target_end_frame = input("Enter the end frame index for the target video: ")
-print("\n")
-
-# Convert the input values to integers
-source_end_frame = int(source_end_frame)
-target_end_frame = int(target_end_frame)
-
-print("Source video safe end frame info:")
-print(source_frame_info[source_end_frame])
-print("Target video safe end frame info:")
-print(target_frame_info[target_end_frame])
-print("\n")
-
-# Calculate speed delta
-source_safe_duration_ms = (
-    (
-        source_frame_info[source_end_frame]["pts"]
-        - source_frame_info[source_start_frame]["pts"]
-    )
-    * 1000
-    / source_tbn
-)
-target_safe_duration_ms = (
-    (
-        target_frame_info[target_end_frame]["pts"]
-        - target_frame_info[target_start_frame]["pts"]
-    )
-    * 1000
-    / target_tbn
-)
-
-speed_delta = source_safe_duration_ms / target_safe_duration_ms
-speed_delta_for_positon = target_safe_duration_ms / source_safe_duration_ms
-
-# Calculate start delta
-retimed_start = (
-    source_frame_info[source_start_frame]["pts_ms"] * speed_delta_for_positon
-)
-start_delta = target_frame_info[target_start_frame]["pts_ms"] - (retimed_start)
-
-# Print commands to run and run them
-print(
-    "I'm going to run this command, but you can copy-paste it to run it yourself:",
-    end="\n\n",
-)
-
-output_audio_ext = "opus"
-OPUS_WORKAROUND = ", aformat=channel_layouts=7.1|5.1|stereo"
-
-if start_delta > 0:
-    ffmpeg_delta_positive_command = (
-        f'{ffmpeg_script} -i "{source_path}" -filter_complex '
-        f'"[0:a]rubberband=tempo={speed_delta}{OPUS_WORKAROUND}[a1]; '
-        f' [a1]adelay={start_delta}|{start_delta}[aout]" -map "[aout]" -ar {48000 if source_audio_hz == 44100 else source_audio_hz} -c:a libopus "{os.path.splitext(target_path)[0]}_synced.{output_audio_ext}"'
+def main():
+    parser = argparse.ArgumentParser(
+        description="Adjusts audio duration based on 2 safe frame pairs of videos"
     )
 
-    print(ffmpeg_delta_positive_command, end="\n\n")
-
-    subprocess.run(ffmpeg_delta_positive_command, shell=True)
-else:
-    ffmpeg_delta_negative_command = (
-        f'{ffmpeg_script} -i "{source_path}" -filter_complex '
-        f'"[0:a]rubberband=tempo={speed_delta}{OPUS_WORKAROUND}[a1]" -map "[a1]" -ss {abs(start_delta)}ms -ar {48000 if source_audio_hz == 44100 else source_audio_hz} -c:a libopus "{os.path.splitext(target_path)[0]}_synced.{output_audio_ext}"'
+    parser.add_argument(
+        "-sp", "--source-path", help="viddeo with wrong timing", default="INPUT"
+    )
+    parser.add_argument(
+        "-tp", "--target-path", help="video with right timing", default="INPUT"
+    )
+    parser.add_argument(
+        "-efsm",
+        "--edges-frame-search-minutes",
+        help="number of minutes at the beginning and end of videos to search for scene changes",
+        type=int,
+        default=15,
+    )
+    parser.add_argument(
+        "-fdp",
+        "--frame-diff-percentage",
+        help="difference between frames to start a new scene",
+        type=int,
+        default=30,
     )
 
-    print(ffmpeg_delta_negative_command, end="\n\n")
+    parser.add_argument("-ff", "--ffmpeg", help="ffmpeg binary path", default="ffmpeg")
 
-    subprocess.run(ffmpeg_delta_negative_command, shell=True)
+    ARGS = parser.parse_args()
 
-open_folder(os.path.dirname(target_path))
+    ffmpeg_script = ARGS.ffmpeg
 
-# Clean frame directories?
-clean_frame_dir = input("Do you want to clean frame directories? [Y/N]: ")
+    source_path = ARGS.source_path
+    target_path = ARGS.target_path
+    edges_frame_search_minutes = ARGS.edges_frame_search_minutes
+    frame_diff_percentage = ARGS.frame_diff_percentage
 
-if clean_frame_dir.lower() == "y":
+    # Check if source_path and target_path are valid video files
+    if not os.path.isfile(source_path):
+        print(f"The source video file '{source_path}' does not exist.")
+        sys.exit(1)
+
+    if not os.path.isfile(target_path):
+        print(f"The target video file '{target_path}' does not exist.")
+        sys.exit(1)
+
+    # Define output folders for source and target frames
+    source_frames_folder = "SOURCE_FRAMES"
+    target_frames_folder = "TARGET_FRAMES"
+
+    # Create output folders if they don't exist
+    os.makedirs(source_frames_folder, exist_ok=True)
+    os.makedirs(target_frames_folder, exist_ok=True)
+
+    # Clean frame directories
     delete_frame_cache_files(source_frames_folder)
     delete_frame_cache_files(target_frames_folder)
+
+    # Get FPS and TBN for the source video
+    source_fps = get_fps(source_path)
+    source_tbn = get_tbn(source_path)
+    source_pos_per_frame = source_tbn / source_fps
+    source_audio_hz = get_audio_hz(source_path)
+
+    # Get FPS and TBN for the target video
+    target_fps = get_fps(target_path)
+    target_tbn = get_tbn(target_path)
+    target_pos_per_frame = round(target_tbn / target_fps)
+
+    # Print the FPS and TBN for both videos
+    print()
+    print(
+        f"Source video - FPS: {source_fps}, TBN: {source_tbn}, PPF: {source_pos_per_frame}"
+    )
+    print(
+        f"Target video - FPS: {target_fps}, TBN: {target_tbn}, PPF: {target_pos_per_frame}",
+        end="\n\n",
+    )
+
+    # Run FFmpeg commands and capture frame information for both videos
+    source_frame_info = capture_frame_info(
+        video_path=source_path,
+        output_folder=source_frames_folder,
+        frame_diff=frame_diff_percentage,
+        video_tbn=source_tbn,
+        video_fps=source_fps,
+        video_pos_per_frame=source_pos_per_frame,
+        edges_frame_search_minutes=edges_frame_search_minutes,
+        ffmpeg_script=ffmpeg_script,
+    )
+    target_frame_info = capture_frame_info(
+        video_path=target_path,
+        output_folder=target_frames_folder,
+        frame_diff=frame_diff_percentage,
+        video_tbn=target_tbn,
+        video_fps=target_fps,
+        video_pos_per_frame=target_pos_per_frame,
+        edges_frame_search_minutes=edges_frame_search_minutes,
+        ffmpeg_script=ffmpeg_script,
+    )
+
+    open_folder(source_frames_folder)
+    open_folder(target_frames_folder)
+
+    print()
+    # Prompt the user to input the start frame index for the source video
+    source_start_frame = input(
+        f"Check the {source_frames_folder} directory and enter the start frame number for the source video: "
+    )
+    # Prompt the user to input the start frame index for the target video
+    target_start_frame = input(
+        f"Check the {target_frames_folder} directory and enter the start frame number for the target video: "
+    )
+    print("\n")
+
+    # Convert the input values to integers
+    source_start_frame = int(source_start_frame) - 1
+    target_start_frame = int(target_start_frame) - 1
+
+    print("Source video safe start frame info:")
+    print(source_frame_info[source_start_frame])
+    print("Target video safe start frame info:")
+    print(target_frame_info[target_start_frame])
+    print("\n")
+
+    # Prompt the user to input the end frame index for the source video
+    source_end_frame = input("Enter the end frame index for the source video: ")
+    # Prompt the user to input the end frame index for the target video
+    target_end_frame = input("Enter the end frame index for the target video: ")
+    print("\n")
+
+    # Convert the input values to integers
+    source_end_frame = int(source_end_frame)
+    target_end_frame = int(target_end_frame)
+
+    print("Source video safe end frame info:")
+    print(source_frame_info[source_end_frame])
+    print("Target video safe end frame info:")
+    print(target_frame_info[target_end_frame])
+    print("\n")
+
+    # Calculate speed delta
+    source_safe_duration_ms = (
+        (
+            source_frame_info[source_end_frame]["pts"]
+            - source_frame_info[source_start_frame]["pts"]
+        )
+        * 1000
+        / source_tbn
+    )
+    target_safe_duration_ms = (
+        (
+            target_frame_info[target_end_frame]["pts"]
+            - target_frame_info[target_start_frame]["pts"]
+        )
+        * 1000
+        / target_tbn
+    )
+
+    speed_delta = source_safe_duration_ms / target_safe_duration_ms
+    speed_delta_for_positon = target_safe_duration_ms / source_safe_duration_ms
+
+    # Calculate start delta
+    retimed_start = (
+        source_frame_info[source_start_frame]["pts_ms"] * speed_delta_for_positon
+    )
+    start_delta = target_frame_info[target_start_frame]["pts_ms"] - (retimed_start)
+
+    # Print commands to run and run them
+    print(
+        "I'm going to run this command, but you can copy-paste it to run it yourself:",
+        end="\n\n",
+    )
+
+    output_audio_ext = "opus"
+    OPUS_WORKAROUND = ", aformat=channel_layouts=7.1|5.1|stereo"
+
+    if start_delta > 0:
+        ffmpeg_delta_positive_command = (
+            f'{ffmpeg_script} -i "{source_path}" -filter_complex '
+            f'"[0:a]rubberband=tempo={speed_delta}{OPUS_WORKAROUND}[a1]; '
+            f' [a1]adelay={start_delta}|{start_delta}[aout]" -map "[aout]" -ar {48000 if source_audio_hz == 44100 else source_audio_hz} -c:a libopus "{os.path.splitext(target_path)[0]}_synced.{output_audio_ext}"'
+        )
+
+        print(ffmpeg_delta_positive_command, end="\n\n")
+
+        subprocess.run(ffmpeg_delta_positive_command, shell=True)
+    else:
+        ffmpeg_delta_negative_command = (
+            f'{ffmpeg_script} -i "{source_path}" -filter_complex '
+            f'"[0:a]rubberband=tempo={speed_delta}{OPUS_WORKAROUND}[a1]" -map "[a1]" -ss {abs(start_delta)}ms -ar {48000 if source_audio_hz == 44100 else source_audio_hz} -c:a libopus "{os.path.splitext(target_path)[0]}_synced.{output_audio_ext}"'
+        )
+
+        print(ffmpeg_delta_negative_command, end="\n\n")
+
+        subprocess.run(ffmpeg_delta_negative_command, shell=True)
+
+    open_folder(os.path.dirname(target_path))
+
+    # Clean frame directories?
+    clean_frame_dir = input("Do you want to clean frame directories? [Y/N]: ")
+
+    if clean_frame_dir.lower() == "y":
+        delete_frame_cache_files(source_frames_folder)
+        delete_frame_cache_files(target_frames_folder)
+
+
+if __name__ == "__main__":
+    main()
