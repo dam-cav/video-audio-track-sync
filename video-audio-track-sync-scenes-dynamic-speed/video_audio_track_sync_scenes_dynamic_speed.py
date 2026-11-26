@@ -137,6 +137,32 @@ def frame_index_to_timecodes(
     return timecodes
 
 
+OPUS_RATES = (48000, 24000, 16000, 12000, 8000)
+
+
+def audio_extract_command(ffmpeg, source_path, codec, hz):
+    """Command that extracts the first audio track in a format rubberband reads.
+
+    Returns the command and the extension of the file it writes.
+    """
+    if codec == "opus":
+        extension, codec_args = "opus", ["-c:a", "copy"]
+    elif codec not in ("ac3", "aac") and hz in OPUS_RATES:
+        # libopus rejects layouts like 5.1(side) and 320 kb/s on mono
+        extension, codec_args = "opus", [
+            "-af", "aformat=channel_layouts=7.1|5.1|stereo",
+            "-c:a", "libopus", "-b:a", "320000",
+        ]  # fmt: skip
+    else:
+        # libopus does not take 44.1 kHz; RF64 lifts the 4 GB limit of WAV
+        extension, codec_args = "wav", ["-rf64", "auto"]
+    command = [
+        ffmpeg, "-i", source_path, "-map", "0:a:0", "-vn", *codec_args,
+        f"{source_path}.{extension}",
+    ]  # fmt: skip
+    return command, extension
+
+
 def write_timemap(path, timecodes):
     """Write the source/target sample pairs in the format of rubberband --timemap."""
     with open(path, "w") as out_file:
@@ -463,53 +489,12 @@ def main():
         end="\n\n",
     )
 
-    ffmpeg_get_audio_command = [
-        ffmpeg_script, "-i", source_path, "-vn", "-acodec", "copy",
-        f"{source_path}.{source_audio_ext}",
-    ]  # fmt: skip
+    ffmpeg_get_audio_command, source_audio_ext = audio_extract_command(
+        ffmpeg_script, source_path, source_audio_ext, source_audio_hz
+    )
     print("--------------------------")
     print(command_line(ffmpeg_get_audio_command))
     print("--------------------------")
-
-    ffmpeg_convert_audio_command = None
-    if (
-        source_audio_ext != "opus" and source_audio_ext != "wav"
-    ):  # check here for format supported by rubberband
-        if (
-            source_audio_ext != "ac3"
-            and source_audio_ext != "aac"
-            and (
-                source_audio_hz == 48000
-                or source_audio_hz == 24000
-                or source_audio_hz == 16000
-                or source_audio_hz == 12000
-                or source_audio_hz == 8000
-            )
-        ):
-            # 48000hz
-            # 24000hz
-            # 16000hz
-            # 12000hz
-            # 8000hz
-            ffmpeg_convert_audio_command = [
-                ffmpeg_script, "-i", f"{source_path}.{source_audio_ext}",
-                "-ar", str(source_audio_hz), "-c:a", "libopus", "-b:a", "320000",
-                f"{source_path}.opus",
-            ]  # fmt: skip
-            print("--------------------------")
-            print(command_line(ffmpeg_convert_audio_command))
-            print("--------------------------")
-            source_audio_ext = "opus"
-        else:
-            # 44100hz
-            ffmpeg_convert_audio_command = [
-                ffmpeg_script, "-i", f"{source_path}.{source_audio_ext}",
-                "-ar", str(source_audio_hz), f"{source_path}.wav",
-            ]  # fmt: skip
-            print("--------------------------")
-            print(command_line(ffmpeg_convert_audio_command))
-            print("--------------------------")
-            source_audio_ext = "wav"
 
     timing_difference_from_matching_start = target_duration / source_duration
 
@@ -527,9 +512,6 @@ def main():
     # Run commands
     subprocess.run(ffmpeg_get_audio_command)
     print("--------------------------")
-    if ffmpeg_convert_audio_command is not None:
-        subprocess.run(ffmpeg_convert_audio_command)
-        print("--------------------------")
 
     subprocess.run(rubberband_command)
     print("--------------------------")

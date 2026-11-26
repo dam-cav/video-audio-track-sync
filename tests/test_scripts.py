@@ -7,6 +7,8 @@ import pysubs2
 import pytest
 from PIL import Image
 
+from common.utils import get_audio_ext, get_audio_hz, get_duration
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -172,3 +174,77 @@ def test_fixed_speed_frame_images_match_their_frame_info(tmp_path):
         )
         is_red_scene = int(info["pts_time"] // 10) % 2 == 1
         assert (red > green) == is_red_scene, (number, info["pts_time"])
+
+
+OPUS_ARGS = [
+    "-af",
+    "aformat=channel_layouts=7.1|5.1|stereo",
+    "-c:a",
+    "libopus",
+    "-b:a",
+    "320000",
+]
+
+
+@pytest.mark.parametrize(
+    ("codec", "hz", "extension", "codec_args"),
+    [
+        ("opus", 48000, "opus", ["-c:a", "copy"]),
+        ("flac", 48000, "opus", OPUS_ARGS),
+        ("eac3", 48000, "opus", OPUS_ARGS),
+        ("aac", 48000, "wav", ["-rf64", "auto"]),
+        ("ac3", 48000, "wav", ["-rf64", "auto"]),
+        ("pcm_s16le", 44100, "wav", ["-rf64", "auto"]),
+        ("mp3", 44100, "wav", ["-rf64", "auto"]),
+    ],
+)
+def test_audio_extract_command(codec, hz, extension, codec_args):
+    command, ext = audio.audio_extract_command("ffmpeg", "in.mkv", codec, hz)
+
+    assert ext == extension
+    assert command == [
+        "ffmpeg", "-i", "in.mkv", "-map", "0:a:0", "-vn", *codec_args,
+        f"in.mkv.{extension}",
+    ]  # fmt: skip
+
+
+@pytest.mark.parametrize(
+    ("audio_args", "expected_codec"),
+    [
+        (["-ar", "48000", "-c:a", "flac"], "opus"),
+        (
+            ["-ar", "48000", "-c:a", "flac", "-filter:a:0", "pan=5.1(side)|c0=c0"],
+            "opus",
+        ),
+        (["-ar", "48000", "-c:a", "flac", "-ac:a:0", "1"], "opus"),
+        (["-ar", "44100", "-c:a", "pcm_s16le"], "pcm_s16le"),
+        (["-ar", "44100", "-c:a", "libvorbis"], "pcm_s16le"),
+    ],
+)
+def test_audio_extract_command_takes_the_first_track(
+    tmp_path, audio_args, expected_codec
+):
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("ffmpeg/ffprobe not installed")
+    # a 2 s first track and a 1 s stereo second one: ffmpeg alone picks the second
+    video = tmp_path / "two tracks.mkv"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc=size=64x48:rate=25:duration=2",
+            "-f", "lavfi", "-i", "sine=duration=2",
+            "-f", "lavfi", "-i", "sine=duration=1",
+            "-map", "0", "-map", "1", "-map", "2", "-ac:a:1", "2",
+            "-c:v", "mpeg4", *audio_args, str(video),
+        ],
+        check=True,
+    )  # fmt: skip
+    codec = get_audio_ext(video)
+    hz = get_audio_hz(video)
+
+    command, ext = audio.audio_extract_command("ffmpeg", str(video), codec, hz)
+    subprocess.run(["ffmpeg", "-loglevel", "error", *command[1:]], check=True)
+
+    output = f"{video}.{ext}"
+    assert get_audio_ext(output) == expected_codec
+    assert get_duration(output) == pytest.approx(2, abs=0.1)
