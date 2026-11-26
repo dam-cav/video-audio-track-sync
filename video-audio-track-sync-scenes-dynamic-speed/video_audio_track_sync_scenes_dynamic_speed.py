@@ -27,6 +27,7 @@ from common.utils import (
     get_fps,
     get_tbn,
     open_folder,
+    run_cli,
 )
 
 
@@ -49,7 +50,8 @@ def trim_borders(mogrify, image_path):
             "-trim", "+repage",
             "-format", "jpg",
             image_path,
-        ]
+        ],
+        check=True,
     )  # fmt: skip
 
 
@@ -68,11 +70,12 @@ def capture_frame_info(
     print("Getting video new scene frame information via ffmpeg...")
     subprocess.run(
         [
-            ffmpeg_script, "-loglevel", "quiet", "-i", video_path,
+            ffmpeg_script, "-loglevel", "error", "-i", video_path,
             "-filter_complex",
             f"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/time.txt",
             "-fps_mode", "vfr", f"{output_folder}/img%05d.jpg",
-        ]
+        ],
+        check=True,
     )  # fmt: skip
 
     # Parse time.txt to capture frame information
@@ -526,10 +529,10 @@ def main():
     print("--------------------------")
 
     # Run commands
-    subprocess.run(ffmpeg_get_audio_command)
+    subprocess.run(ffmpeg_get_audio_command, check=True)
     print("--------------------------")
 
-    subprocess.run(rubberband_command)
+    subprocess.run(rubberband_command, check=True)
     print("--------------------------")
 
     # Open folder with results
@@ -547,4 +550,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    run_cli(main)

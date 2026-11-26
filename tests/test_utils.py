@@ -14,6 +14,7 @@ from common.utils import (
     get_duration,
     get_fps,
     get_tbn,
+    run_cli,
 )
 
 
@@ -121,3 +122,23 @@ def test_get_tbn_with_a_time_base_that_is_not_one_over_n(tmp_path):
 
     # AVI uses a time base of 1001/24000 s
     assert get_tbn(path) == 24000 / 1001
+
+
+def test_run_cli_reports_failed_commands():
+    def main():
+        subprocess.run(["ffprobe", "-v", "error", "missing file.mkv"], check=True)
+
+    with pytest.raises(SystemExit) as exit:
+        run_cli(main)
+
+    assert str(exit.value.code).startswith("Command failed with exit code 1: ffprobe")
+
+
+def test_run_cli_reports_missing_programs():
+    def main():
+        subprocess.run(["/nonexistent/ffmpeg"], check=True)
+
+    with pytest.raises(SystemExit) as exit:
+        run_cli(main)
+
+    assert exit.value.code == "Not found: /nonexistent/ffmpeg"

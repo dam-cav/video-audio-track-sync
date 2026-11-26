@@ -24,6 +24,7 @@ from common.utils import (
     get_fps,
     get_tbn,
     open_folder,
+    run_cli,
 )
 
 
@@ -40,11 +41,12 @@ def capture_frame_info(
     print("Getting video new scene frame information via ffmpeg...")
     subprocess.run(
         [
-            ffmpeg_script, "-loglevel", "quiet", "-i", video_path,
+            ffmpeg_script, "-loglevel", "error", "-i", video_path,
             "-filter_complex",
             f"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/time.txt",
             "-fps_mode", "vfr", f"{output_folder}/img%05d.jpg",
-        ]
+        ],
+        check=True,
     )  # fmt: skip
 
     # Parse time.txt to capture frame information
@@ -400,4 +402,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    run_cli(main)

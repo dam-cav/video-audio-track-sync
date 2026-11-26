@@ -2,6 +2,7 @@ import os
 import platform
 import shlex
 import subprocess
+import sys
 
 
 def open_folder(path):
@@ -117,3 +118,18 @@ def format_time(seconds):
     """Format seconds as HH:MM:SS."""
     seconds = int(seconds)
     return f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+
+
+def run_cli(main):
+    """Run a script's main(), turning failures of external commands into an
+    error message and exit code 1."""
+    try:
+        main()
+    except subprocess.CalledProcessError as error:
+        sys.exit(
+            f"Command failed with exit code {error.returncode}: {command_line(error.cmd)}"
+        )
+    except FileNotFoundError as error:
+        sys.exit(f"Not found: {error.filename}")
+    except KeyboardInterrupt:
+        sys.exit(130)

@@ -2,5 +2,3 @@ target-version = "py315"
 
 [lint]
 extend-select = ["F", "I"]
-# TODO: drop once failed external commands are handled instead of ignored.
-ignore = ["PLW1510"]

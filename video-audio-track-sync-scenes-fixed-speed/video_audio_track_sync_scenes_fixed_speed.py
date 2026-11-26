@@ -18,6 +18,7 @@ from common.utils import (
     get_fps,
     get_tbn,
     open_folder,
+    run_cli,
 )
 
 
@@ -38,12 +39,13 @@ def capture_frame_info(
     search_range = edges_frame_search_minutes * 60
     subprocess.run(
         [
-            ffmpeg_script, "-loglevel", "quiet",
+            ffmpeg_script, "-loglevel", "error",
             "-ss", "0", "-t", str(search_range), "-i", video_path,
             "-filter_complex",
             f"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/start_time.txt",
             "-fps_mode", "vfr", f"{output_folder}/img%03d.jpg",
-        ]
+        ],
+        check=True,
     )  # fmt: skip
 
     matches = []
@@ -60,13 +62,14 @@ def capture_frame_info(
     ss_end_frame_search = duration - search_range
     subprocess.run(
         [
-            ffmpeg_script, "-loglevel", "quiet",
+            ffmpeg_script, "-loglevel", "error",
             "-ss", str(ss_end_frame_search), "-t", str(search_range), "-i", video_path,
             "-filter_complex",
             f"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/end_time.txt",
             "-fps_mode", "vfr", "-start_number", str(len(matches) + 1),
             f"{output_folder}/img%03d.jpg",
-        ]
+        ],
+        check=True,
     )  # fmt: skip
 
     # Parse end_time.txt to capture frame information
@@ -307,7 +310,7 @@ def main():
 
     print(command_line(ffmpeg_command), end="\n\n")
 
-    subprocess.run(ffmpeg_command)
+    subprocess.run(ffmpeg_command, check=True)
 
     open_folder(os.path.dirname(target_path))
 
@@ -320,4 +323,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    run_cli(main)
