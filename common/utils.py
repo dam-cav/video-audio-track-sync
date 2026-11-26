@@ -34,7 +34,7 @@ def get_fps(video_path):
     fps = subprocess.check_output(fps_cmd, shell=True, universal_newlines=True)
     fps_numerator = fps.strip().split("/")[0]
     fps_denominator = fps.strip().split("/")[1]
-    return round(float(fps_numerator) / float(fps_denominator), 3)
+    return float(fps_numerator) / float(fps_denominator)
 
 
 def get_tbn(video_path):

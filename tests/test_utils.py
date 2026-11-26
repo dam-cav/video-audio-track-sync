@@ -62,3 +62,19 @@ def test_delete_frame_cache_files_removes_frames_and_time_files(tmp_path):
 )
 def test_format_time(seconds, expected):
     assert format_time(seconds) == expected
+
+
+def test_get_fps_keeps_ntsc_rates_exact(tmp_path):
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("ffmpeg/ffprobe not installed")
+    path = tmp_path / "ntsc.mkv"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc=size=64x48:rate=24000/1001:duration=1",
+            "-c:v", "mpeg4", str(path),
+        ],
+        check=True,
+    )  # fmt: skip
+
+    assert get_fps(path) == 24000 / 1001

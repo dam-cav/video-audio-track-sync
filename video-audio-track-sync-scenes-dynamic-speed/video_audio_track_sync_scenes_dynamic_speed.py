@@ -245,10 +245,10 @@ def main():
     # Print the FPS and TBN for both videos
     print()
     print(
-        f"Source video - FPS: {source_fps}, TBN: {source_tbn}, PPF: {source_pos_per_frame}, AUDIO_HZ: {source_audio_hz}"
+        f"Source video - FPS: {source_fps:.3f}, TBN: {source_tbn}, PPF: {source_pos_per_frame:.3f}, AUDIO_HZ: {source_audio_hz}"
     )
     print(
-        f"Target video - FPS: {target_fps}, TBN: {target_tbn}, PPF: {target_pos_per_frame}",
+        f"Target video - FPS: {target_fps:.3f}, TBN: {target_tbn}, PPF: {target_pos_per_frame:.3f}",
         end="\n\n",
     )
 

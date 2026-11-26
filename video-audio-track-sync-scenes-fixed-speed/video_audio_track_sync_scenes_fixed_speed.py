@@ -159,15 +159,15 @@ def main():
     # Get FPS and TBN for the target video
     target_fps = get_fps(target_path)
     target_tbn = get_tbn(target_path)
-    target_pos_per_frame = round(target_tbn / target_fps)
+    target_pos_per_frame = target_tbn / target_fps
 
     # Print the FPS and TBN for both videos
     print()
     print(
-        f"Source video - FPS: {source_fps}, TBN: {source_tbn}, PPF: {source_pos_per_frame}"
+        f"Source video - FPS: {source_fps:.3f}, TBN: {source_tbn}, PPF: {source_pos_per_frame:.3f}"
     )
     print(
-        f"Target video - FPS: {target_fps}, TBN: {target_tbn}, PPF: {target_pos_per_frame}",
+        f"Target video - FPS: {target_fps:.3f}, TBN: {target_tbn}, PPF: {target_pos_per_frame:.3f}",
         end="\n\n",
     )
 
