@@ -248,3 +248,57 @@ def test_audio_extract_command_takes_the_first_track(
     output = f"{video}.{ext}"
     assert get_audio_ext(output) == expected_codec
     assert get_duration(output) == pytest.approx(2, abs=0.1)
+
+
+def test_add_start_timecode_cuts_the_source_start():
+    timecodes, pad = audio.add_start_timecode([[150, 100], [300, 260]])
+
+    assert pad == 0
+    assert timecodes == [[50, 1], [150, 100], [300, 260]]
+
+
+def test_add_start_timecode_pads_the_source_when_the_target_starts_earlier():
+    timecodes, pad = audio.add_start_timecode([[100, 150], [300, 360]])
+
+    assert pad == 50
+    assert timecodes == [[0, 1], [150, 150], [350, 360]]
+
+
+@pytest.mark.parametrize(
+    ("codec", "hz", "expected_args"),
+    [
+        (
+            "opus",
+            48000,
+            ["-af", "adelay=delays=4800S:all=1,aformat=channel_layouts=7.1|5.1|stereo"]
+            + ["-c:a", "libopus", "-b:a", "320000"],
+        ),
+        ("pcm_s16le", 44100, ["-af", "adelay=delays=4800S:all=1", "-rf64", "auto"]),
+    ],
+)
+def test_audio_extract_command_pads_silence(codec, hz, expected_args):
+    command, _ = audio.audio_extract_command("ffmpeg", "in.mkv", codec, hz, 4800)
+
+    assert command[6:-1] == expected_args
+
+
+def test_audio_extract_command_padding_adds_silence(tmp_path):
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("ffmpeg/ffprobe not installed")
+    video = tmp_path / "clip.mkv"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error",
+            "-f", "lavfi", "-i", "sine=sample_rate=44100:duration=1",
+            "-ac", "2", "-c:a", "pcm_s16le", str(video),
+        ],
+        check=True,
+    )  # fmt: skip
+
+    command, ext = audio.audio_extract_command(
+        "ffmpeg", str(video), "pcm_s16le", 44100, 22050
+    )
+    subprocess.run(["ffmpeg", "-loglevel", "error", *command[1:]], check=True)
+
+    # 22050 samples at 44.1 kHz are 0.5 s
+    assert get_duration(f"{video}.{ext}") == pytest.approx(1.5, abs=0.001)

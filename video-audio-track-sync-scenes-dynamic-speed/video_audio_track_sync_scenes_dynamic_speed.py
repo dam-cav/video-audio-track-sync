@@ -140,27 +140,41 @@ def frame_index_to_timecodes(
 OPUS_RATES = (48000, 24000, 16000, 12000, 8000)
 
 
-def audio_extract_command(ffmpeg, source_path, codec, hz):
-    """Command that extracts the first audio track in a format rubberband reads.
+def audio_extract_command(ffmpeg, source_path, codec, hz, pad_samples=0):
+    """Command that extracts the first audio track in a format rubberband reads,
+    with pad_samples of silence in front.
 
     Returns the command and the extension of the file it writes.
     """
-    if codec == "opus":
+    filters = [f"adelay=delays={pad_samples}S:all=1"] if pad_samples else []
+    if codec == "opus" and not filters:
         extension, codec_args = "opus", ["-c:a", "copy"]
-    elif codec not in ("ac3", "aac") and hz in OPUS_RATES:
+    elif codec == "opus" or (codec not in ("ac3", "aac") and hz in OPUS_RATES):
         # libopus rejects layouts like 5.1(side) and 320 kb/s on mono
-        extension, codec_args = "opus", [
-            "-af", "aformat=channel_layouts=7.1|5.1|stereo",
-            "-c:a", "libopus", "-b:a", "320000",
-        ]  # fmt: skip
+        filters.append("aformat=channel_layouts=7.1|5.1|stereo")
+        extension, codec_args = "opus", ["-c:a", "libopus", "-b:a", "320000"]
     else:
         # libopus does not take 44.1 kHz; RF64 lifts the 4 GB limit of WAV
         extension, codec_args = "wav", ["-rf64", "auto"]
+    filter_args = ["-af", ",".join(filters)] if filters else []
     command = [
-        ffmpeg, "-i", source_path, "-map", "0:a:0", "-vn", *codec_args,
+        ffmpeg, "-i", source_path, "-map", "0:a:0", "-vn", *filter_args, *codec_args,
         f"{source_path}.{extension}",
     ]  # fmt: skip
     return command, extension
+
+
+def add_start_timecode(timecodes):
+    """Prepend the pair for the start of the target, keeping the speed of 1.
+
+    When the target starts before the source has any audio, the source must be
+    padded with silence: returns the timecodes shifted by that padding and the
+    number of samples to pad.
+    """
+    offset = timecodes[0][0] - timecodes[0][1]
+    pad = max(0, -offset)
+    shifted = [[source + pad, target] for source, target in timecodes]
+    return [[offset + pad, 1], *shifted], pad
 
 
 def write_timemap(path, timecodes):
@@ -436,15 +450,14 @@ def main():
         timecodes.pop(index)
 
     # Initial timecode to cut off the beginning
-    new_start_timecode = timecodes[0][0] - timecodes[0][1]
-    timecodes.insert(0, [new_start_timecode, 1])
+    timecodes, pad_samples = add_start_timecode(timecodes)
 
     # Final timecode to keep the speed of the last safe segment until the end
     timecodes_last_index = len(timecodes) - 1
     last_safe_speed = (
         timecodes[timecodes_last_index][1] - timecodes[timecodes_last_index - 1][1]
     ) / (timecodes[timecodes_last_index][0] - timecodes[timecodes_last_index - 1][0])
-    source_end = round(source_duration * source_audio_hz)
+    source_end = round(source_duration * source_audio_hz) + pad_samples
     new_end = round(
         ((source_end - timecodes[timecodes_last_index][0]) * last_safe_speed)
         + timecodes[timecodes_last_index][1]
@@ -490,13 +503,16 @@ def main():
     )
 
     ffmpeg_get_audio_command, source_audio_ext = audio_extract_command(
-        ffmpeg_script, source_path, source_audio_ext, source_audio_hz
+        ffmpeg_script, source_path, source_audio_ext, source_audio_hz, pad_samples
     )
     print("--------------------------")
     print(command_line(ffmpeg_get_audio_command))
     print("--------------------------")
 
-    timing_difference_from_matching_start = target_duration / source_duration
+    # The output must last as long as the target; the input includes the padding
+    timing_difference_from_matching_start = target_duration / (
+        source_duration + pad_samples / source_audio_hz
+    )
 
     rubberband_command = [
         rubberband_script,
