@@ -104,3 +104,20 @@ def test_command_line_quotes_arguments_for_the_shell():
 )
 def test_ffprobe_path(ffmpeg, expected):
     assert ffprobe_path(ffmpeg) == expected
+
+
+def test_get_tbn_with_a_time_base_that_is_not_one_over_n(tmp_path):
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("ffmpeg/ffprobe not installed")
+    path = tmp_path / "ntsc.avi"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc=size=64x48:rate=24000/1001:duration=1",
+            "-c:v", "mpeg4", str(path),
+        ],
+        check=True,
+    )  # fmt: skip
+
+    # AVI uses a time base of 1001/24000 s
+    assert get_tbn(path) == 24000 / 1001

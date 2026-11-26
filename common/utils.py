@@ -77,7 +77,9 @@ def get_tbn(video_path, ffprobe="ffprobe"):
         "-show_entries",
         "stream=time_base",
     )
-    return int(tbn.split("/")[1])
+    # Ticks per second: the inverse of the time base, which is not always 1/N
+    numerator, denominator = tbn.split("/")
+    return int(denominator) / int(numerator)
 
 
 def get_duration(video_path, ffprobe="ffprobe"):
