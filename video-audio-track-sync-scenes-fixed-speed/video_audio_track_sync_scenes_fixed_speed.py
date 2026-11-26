@@ -33,7 +33,7 @@ def capture_frame_info(
     # check just first and last edges_frame_search_minutes min (ex: 60 * 15 min = 900 seconds)
     search_range = edges_frame_search_minutes * 60
     ffmpeg_cmd = (
-        f'{ffmpeg_script} -loglevel quiet -ss 0 -i "{video_path}" -t {search_range} '
+        f'{ffmpeg_script} -loglevel quiet -ss 0 -t {search_range} -i "{video_path}" '
         f"-filter_complex \"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/start_time.txt\" "
         f'-vsync vfr "{output_folder}/img%03d.jpg"'
     )
@@ -55,9 +55,9 @@ def capture_frame_info(
     start_matches_len = len(matches)
     ss_end_frame_search = duration - search_range
     ffmpeg_cmd = (
-        f'{ffmpeg_script} -loglevel quiet -ss {ss_end_frame_search} -i "{video_path}" -t {search_range} '
+        f'{ffmpeg_script} -loglevel quiet -ss {ss_end_frame_search} -t {search_range} -i "{video_path}" '
         f"-filter_complex \"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/end_time.txt\" "
-        f'-vsync vfr -start_number {len(matches)} "{output_folder}/img%03d.jpg"'
+        f'-vsync vfr -start_number {len(matches) + 1} "{output_folder}/img%03d.jpg"'
     )
     subprocess.run(ffmpeg_cmd, shell=True)
 
@@ -197,11 +197,11 @@ def main():
     open_folder(target_frames_folder)
 
     print()
-    # Prompt the user to input the start frame index for the source video
+    # Prompt the user to input the start frame number for the source video
     source_start_frame = input(
         f"Check the {source_frames_folder} directory and enter the start frame number for the source video: "
     )
-    # Prompt the user to input the start frame index for the target video
+    # Prompt the user to input the start frame number for the target video
     target_start_frame = input(
         f"Check the {target_frames_folder} directory and enter the start frame number for the target video: "
     )
@@ -217,15 +217,15 @@ def main():
     print(target_frame_info[target_start_frame])
     print("\n")
 
-    # Prompt the user to input the end frame index for the source video
-    source_end_frame = input("Enter the end frame index for the source video: ")
-    # Prompt the user to input the end frame index for the target video
-    target_end_frame = input("Enter the end frame index for the target video: ")
+    # Prompt the user to input the end frame number for the source video
+    source_end_frame = input("Enter the end frame number for the source video: ")
+    # Prompt the user to input the end frame number for the target video
+    target_end_frame = input("Enter the end frame number for the target video: ")
     print("\n")
 
     # Convert the input values to integers
-    source_end_frame = int(source_end_frame)
-    target_end_frame = int(target_end_frame)
+    source_end_frame = int(source_end_frame) - 1
+    target_end_frame = int(target_end_frame) - 1
 
     print("Source video safe end frame info:")
     print(source_frame_info[source_end_frame])

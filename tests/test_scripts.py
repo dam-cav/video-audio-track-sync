@@ -1,5 +1,6 @@
 import importlib.util
 import shutil
+import subprocess
 from pathlib import Path
 
 import pysubs2
@@ -20,6 +21,11 @@ audio = load(
     ROOT
     / "video-audio-track-sync-scenes-dynamic-speed"
     / "video_audio_track_sync_scenes_dynamic_speed.py"
+)
+fixed = load(
+    ROOT
+    / "video-audio-track-sync-scenes-fixed-speed"
+    / "video_audio_track_sync_scenes_fixed_speed.py"
 )
 subs = load(
     ROOT
@@ -129,3 +135,44 @@ def test_write_timemap(tmp_path):
     audio.write_timemap(path, [[0, 1], [48000, 96000]])
 
     assert path.read_text() == "0 1\n48000 96000\n"
+
+
+def test_fixed_speed_frame_images_match_their_frame_info(tmp_path):
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("ffmpeg/ffprobe not installed")
+    # 150 s at 5 fps, switching between red and green every 10 s
+    video = tmp_path / "scenes.mkv"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+            (
+                "color=s=64x48:r=5:d=150,format=rgb24,"
+                "geq=r='mod(floor(T/10),2)*255':g='mod(floor(T/10)+1,2)*255':b=0"
+            ),
+            "-c:v", "mpeg4", "-q:v", "2", str(video),
+        ],
+        check=True,
+    )  # fmt: skip
+    frames_dir = tmp_path / "frames"
+    frames_dir.mkdir()
+
+    frame_info = fixed.capture_frame_info(
+        video_path=str(video),
+        output_folder=str(frames_dir),
+        frame_diff=30,
+        video_tbn=1000,
+        video_fps=5,
+        video_pos_per_frame=200,
+        edges_frame_search_minutes=1,
+        ffmpeg_script="ffmpeg",
+    )
+
+    # scene changes every 10 s in the first and in the last minute
+    assert len(frame_info) >= 10
+    assert len(list(frames_dir.glob("img*.jpg"))) == len(frame_info)
+    for number, info in enumerate(frame_info, start=1):
+        red, green, _ = Image.open(frames_dir / f"img{number:03d}.jpg").getpixel(
+            (32, 24)
+        )
+        is_red_scene = int(info["pts_time"] // 10) % 2 == 1
+        assert (red > green) == is_red_scene, (number, info["pts_time"])
