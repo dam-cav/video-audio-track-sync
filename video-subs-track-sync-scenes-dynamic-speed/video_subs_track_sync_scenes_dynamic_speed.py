@@ -2,16 +2,15 @@
 # target - wrong language right timing
 
 import argparse
-import glob
-import imagehash
 import math
 import os
-import platform
-import pysubs2
 import re
 import subprocess
 import sys
 import webbrowser
+
+import imagehash
+import pysubs2
 from PIL import Image
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "common"))
@@ -74,7 +73,7 @@ def capture_frame_info(
             match = re.match(r"frame:(\d+)\s+pts:(\d+)\s+pts_time:(\d+.?\d*)", line)
             if match:
                 pts = int(match.group(2))
-                full_video_index = int(round(pts / video_pos_per_frame))
+                full_video_index = round(pts / video_pos_per_frame)
                 scene_frame_index = int(match.group(1))
                 frame_index_in_its_second = round(full_video_index % video_fps)
 
@@ -82,10 +81,10 @@ def capture_frame_info(
                 try:
                     # NOTE: file names start from 1, not 0 like the index
                     img = Image.open(
-                        "{}/img{:05d}.jpg".format(output_folder, scene_frame_index + 1)
+                        f"{output_folder}/img{scene_frame_index + 1:05d}.jpg"
                     )
                     hash = imagehash.average_hash(img)
-                except FileNotFoundError as e:
+                except FileNotFoundError:
                     pass
 
                 frame_info.append(
@@ -108,14 +107,14 @@ def find_twin_frames(
     main_frame_infos, brothers_frame_infos, reverse_main_and_twin=False
 ):
     pairs = []
-    for main_frame_infos in main_frame_infos:
+    for main_frame_info in main_frame_infos:
         current_pair = {
-            "main": main_frame_infos["scene_frame_index"],
+            "main": main_frame_info["scene_frame_index"],
             "twin": None,
             "distance": float("inf"),
         }
         for brothers_frame_info in brothers_frame_infos:
-            hamming_distance = main_frame_infos["hash"] - brothers_frame_info["hash"]
+            hamming_distance = main_frame_info["hash"] - brothers_frame_info["hash"]
             if hamming_distance < current_pair["distance"]:
                 current_pair["distance"] = hamming_distance
                 current_pair["twin"] = brothers_frame_info["scene_frame_index"]
@@ -257,10 +256,10 @@ def describe_frame_infos(frame_dict):
         "pts_s": f"PTS (Seconds): {frame_dict['pts_s']:.4f}",
         "pts_ms": f"PTS (Milliseconds): {frame_dict['pts_ms']:.1f}",
         "pts_time": f"PTS (Time): {frame_dict['pts_time']:.4f}",
-        "hash": f"Hash String: {str(frame_dict['hash'])}",
+        "hash": f"Hash String: {frame_dict['hash']!s}",
     }
 
-    for key, value in description.items():
+    for value in description.values():
         print(value)
     print("----------------------------------")
 
@@ -335,7 +334,7 @@ target_pos_per_frame = target_tbn / target_fps
 target_duration = get_duration(target_path)
 
 # Print the FPS and TBN for both videos
-print("")
+print()
 print(
     f"Source video - FPS: {source_fps}, TBN: {source_tbn}, PPF: {source_pos_per_frame}"
 )
@@ -366,18 +365,14 @@ target_frame_info = capture_frame_info(
     ffmpeg_script=ffmpeg_script,
 )
 
-print("")
+print()
 # Prompt the user to input the start frame index for the source video
 source_start_frame = input(
-    "Check the {0} directory and enter the start frame number for the source video: ".format(
-        source_frames_folder
-    )
+    f"Check the {source_frames_folder} directory and enter the start frame number for the source video: "
 )
 # Prompt the user to input the start frame index for the target video
 target_start_frame = input(
-    "Check the {0} directory and enter the start frame number for the target video: ".format(
-        target_frames_folder
-    )
+    f"Check the {target_frames_folder} directory and enter the start frame number for the target video: "
 )
 
 # Convert the input values to integers
@@ -461,16 +456,8 @@ with open("test.html", "a") as pair_preview_file:
     for pair_index, pair in enumerate(twins):
         old_time = timecodes[pair_index][0]
         new_time = timecodes[pair_index][-1]
-        old_time_string = "{:02d}:{:02d}:{:02d}".format(
-            int(math.floor(old_time / 3600)),
-            int(math.floor(old_time / 60)),
-            int(old_time % 60),
-        )
-        new_time_string = "{:02d}:{:02d}:{:02d}".format(
-            int(math.floor(new_time / 3600)),
-            int(math.floor(new_time / 60)),
-            int(new_time % 60),
-        )
+        old_time_string = f"{math.floor(old_time / 3600):02d}:{math.floor(old_time / 60):02d}:{int(old_time % 60):02d}"
+        new_time_string = f"{math.floor(new_time / 3600):02d}:{math.floor(new_time / 60):02d}:{int(new_time % 60):02d}"
 
         pair_preview_file.write(
             """
@@ -511,7 +498,7 @@ for num in removing_indexes:
         pass
 sorted_numbers = sorted(int_numbers, reverse=True)
 for index in sorted_numbers:
-    print("Removing the pair with index {}".format(index))
+    print(f"Removing the pair with index {index}")
     twins.pop(index)
     timecodes.pop(index)
 
@@ -537,11 +524,7 @@ output_sub_path = process_subtitles(
 
 # Open folder with results
 open_folder(os.path.dirname(output_sub_path))
-print(
-    "The output file name is {output_sub_name}".format(
-        output_sub_name=os.path.basename(output_sub_path)
-    )
-)
+print(f"The output file name is {os.path.basename(output_sub_path)}")
 
 # Clean frame directories?
 clean_frame_dir = input("Do you want to clean frame directories? [Y/N]: ")

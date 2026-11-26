@@ -2,15 +2,14 @@
 # target - wrong language right timing
 
 import argparse
-import glob
-import imagehash
 import math
 import os
-import platform
 import re
 import subprocess
 import sys
 import webbrowser
+
+import imagehash
 from PIL import Image
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", "common"))
@@ -82,25 +81,23 @@ def capture_frame_info(
             match = re.match(r"frame:(\d+)\s+pts:(\d+)\s+pts_time:(\d+.?\d*)", line)
             if match:
                 pts = int(match.group(2))
-                full_video_index = int(round(pts / video_pos_per_frame))
+                full_video_index = round(pts / video_pos_per_frame)
                 scene_frame_index = int(match.group(1))
                 frame_index_in_its_second = round(full_video_index % video_fps)
                 audio_sample = audio_samples_per_frame * (pts / video_pos_per_frame)
 
                 if cut_borders:
-                    imagemagick_cmd = "magick mogrify -fuzz 4% -define trim:percent-background=0% -trim +repage -format jpg {}/img{:05d}.jpg".format(
-                        output_folder, scene_frame_index + 1
-                    )
+                    imagemagick_cmd = f"magick mogrify -fuzz 4% -define trim:percent-background=0% -trim +repage -format jpg {output_folder}/img{scene_frame_index + 1:05d}.jpg"
                     subprocess.run(imagemagick_cmd, shell=True)
 
                 hash = None
                 try:
                     # NOTE: file names start from 1, not 0 like the index
                     img = Image.open(
-                        "{}/img{:05d}.jpg".format(output_folder, scene_frame_index + 1)
+                        f"{output_folder}/img{scene_frame_index + 1:05d}.jpg"
                     )
                     hash = imagehash.average_hash(img)
-                except FileNotFoundError as e:
+                except FileNotFoundError:
                     pass
 
                 frame_info.append(
@@ -124,14 +121,14 @@ def find_twin_frames(
     main_frame_infos, brothers_frame_infos, reverse_main_and_twin=False
 ):
     pairs = []
-    for main_frame_infos in main_frame_infos:
+    for main_frame_info in main_frame_infos:
         current_pair = {
-            "main": main_frame_infos["scene_frame_index"],
+            "main": main_frame_info["scene_frame_index"],
             "twin": None,
             "distance": float("inf"),
         }
         for brothers_frame_info in brothers_frame_infos:
-            hamming_distance = main_frame_infos["hash"] - brothers_frame_info["hash"]
+            hamming_distance = main_frame_info["hash"] - brothers_frame_info["hash"]
             if hamming_distance < current_pair["distance"]:
                 current_pair["distance"] = hamming_distance
                 current_pair["twin"] = brothers_frame_info["scene_frame_index"]
@@ -217,9 +214,9 @@ def frame_index_to_timecodes(
         original_audio_sample_index = int(current_source_frame["audio_sample"])
         # second of the pair
         second_using_target_fps = matching_target_frame["index"] / target_fps
-        corresponding_fps_in_source = int(round(second_using_target_fps * source_fps))
-        new_audo_sample_index = int(
-            round(source_audio_samples_per_frame * corresponding_fps_in_source)
+        corresponding_fps_in_source = round(second_using_target_fps * source_fps)
+        new_audo_sample_index = round(
+            source_audio_samples_per_frame * corresponding_fps_in_source
         )
 
         timecodes.append([original_audio_sample_index, new_audo_sample_index])
@@ -236,10 +233,10 @@ def describe_frame_infos(frame_dict):
         "pts_s": f"PTS (Seconds): {frame_dict['pts_s']:.4f}",
         "pts_ms": f"PTS (Milliseconds): {frame_dict['pts_ms']:.1f}",
         "pts_time": f"PTS (Time): {frame_dict['pts_time']:.4f}",
-        "hash": f"Hash String: {str(frame_dict['hash'])}",
+        "hash": f"Hash String: {frame_dict['hash']!s}",
     }
 
-    for key, value in description.items():
+    for value in description.values():
         print(value)
     print("----------------------------------")
 
@@ -332,7 +329,7 @@ target_pos_per_frame = target_tbn / target_fps
 target_duration = get_duration(target_path)
 
 # Print the FPS and TBN for both videos
-print("")
+print()
 print(
     f"Source video - FPS: {source_fps}, TBN: {source_tbn}, PPF: {source_pos_per_frame}, AUDIO_HZ: {source_audio_hz}"
 )
@@ -367,18 +364,14 @@ target_frame_info = capture_frame_info(
     ffmpeg_script=ffmpeg_script,
 )
 
-print("")
+print()
 # Prompt the user to input the start frame index for the source video
 source_start_frame = input(
-    "Check the {0} directory and enter the start frame number for the source video: ".format(
-        source_frames_folder
-    )
+    f"Check the {source_frames_folder} directory and enter the start frame number for the source video: "
 )
 # Prompt the user to input the start frame index for the target video
 target_start_frame = input(
-    "Check the {0} directory and enter the start frame number for the target video: ".format(
-        target_frames_folder
-    )
+    f"Check the {target_frames_folder} directory and enter the start frame number for the target video: "
 )
 
 # Convert the input values to integers
@@ -467,16 +460,8 @@ with open("test.html", "a") as pair_preview_file:
     for pair_index, pair in enumerate(twins):
         old_time = timecodes[pair_index][0] / source_audio_hz
         new_time = timecodes[pair_index][-1] / source_audio_hz
-        old_time_string = "{:02d}:{:02d}:{:02d}".format(
-            int(math.floor(old_time / 3600)),
-            int(math.floor(old_time / 60)),
-            int(old_time % 60),
-        )
-        new_time_string = "{:02d}:{:02d}:{:02d}".format(
-            int(math.floor(new_time / 3600)),
-            int(math.floor(new_time / 60)),
-            int(new_time % 60),
-        )
+        old_time_string = f"{math.floor(old_time / 3600):02d}:{math.floor(old_time / 60):02d}:{int(old_time % 60):02d}"
+        new_time_string = f"{math.floor(new_time / 3600):02d}:{math.floor(new_time / 60):02d}:{int(new_time % 60):02d}"
 
         pair_preview_file.write(
             """
@@ -517,7 +502,7 @@ for num in removing_indexes:
         pass
 sorted_numbers = sorted(int_numbers, reverse=True)
 for index in sorted_numbers:
-    print("Removing the pair with index {}".format(index))
+    print(f"Removing the pair with index {index}")
     twins.pop(index)
     timecodes.pop(index)
 
@@ -530,12 +515,10 @@ timecodes_last_index = len(timecodes) - 1
 last_safe_speed = (
     timecodes[timecodes_last_index][1] - timecodes[timecodes_last_index - 1][1]
 ) / (timecodes[timecodes_last_index][0] - timecodes[timecodes_last_index - 1][0])
-source_end = int(round(source_duration * source_audio_hz))
-new_end = int(
-    round(
-        ((source_end - timecodes[timecodes_last_index][0]) * last_safe_speed)
-        + timecodes[timecodes_last_index][1]
-    )
+source_end = round(source_duration * source_audio_hz)
+new_end = round(
+    ((source_end - timecodes[timecodes_last_index][0]) * last_safe_speed)
+    + timecodes[timecodes_last_index][1]
 )
 timecodes.append([source_end - 1, new_end - 1])
 
@@ -566,7 +549,7 @@ while high_retime_index < len(timecodes) - 1:
                 "index": high_retime_index + 1,
                 "pair": [
                     timecodes[high_retime_index + 1][0] - 1,
-                    int(round(retimed_scene_with_target_previous_part)),
+                    round(retimed_scene_with_target_previous_part),
                 ],
             },
         )  # occhio ai chunk
@@ -580,7 +563,7 @@ for retime in append_retime_timecodes:
 
 with open(source_video_folder + "\\timecodes.txt", "w") as out_file:
     for pair in timecodes:
-        out_file.write("{} {}\n".format(pair[0], pair[1]))
+        out_file.write(f"{pair[0]} {pair[1]}\n")
 
 # Print commands to run
 print(
@@ -588,9 +571,7 @@ print(
     end="\n\n",
 )
 
-ffmpeg_get_audio_command = '{ffmpeg} -i "{source_path}" -vn -acodec copy "{source_path}.{source_audio_ext}"'.format(
-    ffmpeg=ffmpeg_script, source_path=source_path, source_audio_ext=source_audio_ext
-)
+ffmpeg_get_audio_command = f'{ffmpeg_script} -i "{source_path}" -vn -acodec copy "{source_path}.{source_audio_ext}"'
 print("--------------------------")
 print(ffmpeg_get_audio_command)
 print("--------------------------")
@@ -615,24 +596,14 @@ if (
         # 16000hz
         # 12000hz
         # 8000hz
-        ffmpeg_convert_audio_command = '{ffmpeg} -i "{source_path}.{source_audio_ext}" -ar {source_audio_hz} -c:a libopus -b:a 320000 "{source_path}.opus"'.format(
-            ffmpeg=ffmpeg_script,
-            source_path=source_path,
-            source_audio_ext=source_audio_ext,
-            source_audio_hz=source_audio_hz,
-        )
+        ffmpeg_convert_audio_command = f'{ffmpeg_script} -i "{source_path}.{source_audio_ext}" -ar {source_audio_hz} -c:a libopus -b:a 320000 "{source_path}.opus"'
         print("--------------------------")
         print(ffmpeg_convert_audio_command)
         print("--------------------------")
         source_audio_ext = "opus"
     else:
         # 44100hz
-        ffmpeg_convert_audio_command = '{ffmpeg} -i "{source_path}.{source_audio_ext}" -ar {source_audio_hz} "{source_path}.wav"'.format(
-            ffmpeg=ffmpeg_script,
-            source_path=source_path,
-            source_audio_ext=source_audio_ext,
-            source_audio_hz=source_audio_hz,
-        )
+        ffmpeg_convert_audio_command = f'{ffmpeg_script} -i "{source_path}.{source_audio_ext}" -ar {source_audio_hz} "{source_path}.wav"'
         print("--------------------------")
         print(ffmpeg_convert_audio_command)
         print("--------------------------")
@@ -641,16 +612,9 @@ if (
 timing_difference_from_matching_start = target_duration / source_duration
 
 rubberband_command = (
-    "{rubberband} "
-    '--timemap "{source_dir}\\timecodes.txt" '
-    '-t {timing} "{source_path}.{source_audio_ext}" "{target_path}.{source_audio_ext}"'
-).format(
-    rubberband=rubberband_script,
-    source_dir=source_video_folder,
-    timing=timing_difference_from_matching_start,
-    source_path=source_path,
-    target_path=os.path.splitext(target_path)[0],
-    source_audio_ext=source_audio_ext,
+    f"{rubberband_script} "
+    f'--timemap "{source_video_folder}\\timecodes.txt" '
+    f'-t {timing_difference_from_matching_start} "{source_path}.{source_audio_ext}" "{os.path.splitext(target_path)[0]}.{source_audio_ext}"'
 )
 print("--------------------------")
 print(rubberband_command)
@@ -668,11 +632,7 @@ print("--------------------------")
 
 # Open folder with results
 open_folder(os.path.dirname(target_path))
-print(
-    "The output file name is {target_path}.{source_audio_ext}".format(
-        target_path=os.path.splitext(target_path)[0], source_audio_ext=source_audio_ext
-    )
-)
+print(f"The output file name is {os.path.splitext(target_path)[0]}.{source_audio_ext}")
 
 # Clean frame directories?
 clean_frame_dir = input("Do you want to clean frame directories? [Y/N]: ")

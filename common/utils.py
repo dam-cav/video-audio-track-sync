@@ -1,6 +1,6 @@
-import subprocess
-import platform
 import os
+import platform
+import subprocess
 
 
 def open_folder(path):

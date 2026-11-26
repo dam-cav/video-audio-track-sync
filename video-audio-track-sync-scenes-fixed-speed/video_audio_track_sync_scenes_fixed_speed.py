@@ -3,7 +3,6 @@
 
 import argparse
 import os
-import platform
 import re
 import subprocess
 import sys
@@ -58,9 +57,6 @@ def capture_frame_info(
         subprocess.check_output(duration_cmd, shell=True, universal_newlines=True)
     )
 
-    approx_total_frames = duration * video_fps
-    start_of_end = round(approx_total_frames - (search_range * video_fps))
-
     start_matches_len = len(matches)
     ss_end_frame_search = duration - search_range
     ffmpeg_cmd = (
@@ -86,7 +82,7 @@ def capture_frame_info(
         pts = int(match.group(2))
         if index >= start_matches_len:
             pts += round(ss_end_frame_search * video_tbn)
-        full_video_index = int(round(pts / video_pos_per_frame))
+        full_video_index = round(pts / video_pos_per_frame)
         frame_info.append(
             {
                 "scene_frame_index": int(match.group(1)),
@@ -170,10 +166,10 @@ source_audio_hz = get_audio_hz(source_path)
 # Get FPS and TBN for the target video
 target_fps = get_fps(target_path)
 target_tbn = get_tbn(target_path)
-target_pos_per_frame = int(round(target_tbn / target_fps))
+target_pos_per_frame = round(target_tbn / target_fps)
 
 # Print the FPS and TBN for both videos
-print("")
+print()
 print(
     f"Source video - FPS: {source_fps}, TBN: {source_tbn}, PPF: {source_pos_per_frame}"
 )
@@ -207,18 +203,14 @@ target_frame_info = capture_frame_info(
 open_folder(source_frames_folder)
 open_folder(target_frames_folder)
 
-print("")
+print()
 # Prompt the user to input the start frame index for the source video
 source_start_frame = input(
-    "Check the {0} directory and enter the start frame number for the source video: ".format(
-        source_frames_folder
-    )
+    f"Check the {source_frames_folder} directory and enter the start frame number for the source video: "
 )
 # Prompt the user to input the start frame index for the target video
 target_start_frame = input(
-    "Check the {0} directory and enter the start frame number for the target video: ".format(
-        target_frames_folder
-    )
+    f"Check the {target_frames_folder} directory and enter the start frame number for the target video: "
 )
 print("\n")
 
@@ -286,18 +278,9 @@ OPUS_WORKAROUND = ", aformat=channel_layouts=7.1|5.1|stereo"
 
 if start_delta > 0:
     ffmpeg_delta_positive_command = (
-        '{ffmpeg} -i "{source_path}" -filter_complex '
-        '"[0:a]rubberband=tempo={speed_delta}{opus_workaround}[a1]; '
-        ' [a1]adelay={start_delta}|{start_delta}[aout]" -map "[aout]" -ar {source_audio_hz} -c:a libopus "{output_name}_synced.{output_audio_ext}"'
-    ).format(
-        ffmpeg=ffmpeg_script,
-        source_path=source_path,
-        speed_delta=speed_delta,
-        opus_workaround=OPUS_WORKAROUND,
-        start_delta=start_delta,
-        source_audio_hz=48000 if source_audio_hz == 44100 else source_audio_hz,
-        output_name=os.path.splitext(target_path)[0],
-        output_audio_ext=output_audio_ext,
+        f'{ffmpeg_script} -i "{source_path}" -filter_complex '
+        f'"[0:a]rubberband=tempo={speed_delta}{OPUS_WORKAROUND}[a1]; '
+        f' [a1]adelay={start_delta}|{start_delta}[aout]" -map "[aout]" -ar {48000 if source_audio_hz == 44100 else source_audio_hz} -c:a libopus "{os.path.splitext(target_path)[0]}_synced.{output_audio_ext}"'
     )
 
     print(ffmpeg_delta_positive_command, end="\n\n")
@@ -305,17 +288,8 @@ if start_delta > 0:
     subprocess.run(ffmpeg_delta_positive_command, shell=True)
 else:
     ffmpeg_delta_negative_command = (
-        '{ffmpeg} -i "{source_path}" -filter_complex '
-        '"[0:a]rubberband=tempo={speed_delta}{opus_workaround}[a1]" -map "[a1]" -ss {start_delta}ms -ar {source_audio_hz} -c:a libopus "{output_name}_synced.{output_audio_ext}"'
-    ).format(
-        ffmpeg=ffmpeg_script,
-        source_path=source_path,
-        speed_delta=speed_delta,
-        opus_workaround=OPUS_WORKAROUND,
-        start_delta=abs(start_delta),
-        source_audio_hz=48000 if source_audio_hz == 44100 else source_audio_hz,
-        output_name=os.path.splitext(target_path)[0],
-        output_audio_ext=output_audio_ext,
+        f'{ffmpeg_script} -i "{source_path}" -filter_complex '
+        f'"[0:a]rubberband=tempo={speed_delta}{OPUS_WORKAROUND}[a1]" -map "[a1]" -ss {abs(start_delta)}ms -ar {48000 if source_audio_hz == 44100 else source_audio_hz} -c:a libopus "{os.path.splitext(target_path)[0]}_synced.{output_audio_ext}"'
     )
 
     print(ffmpeg_delta_negative_command, end="\n\n")
