@@ -5,6 +5,7 @@ import pytest
 
 from common.utils import (
     delete_frame_cache_files,
+    format_time,
     get_audio_ext,
     get_audio_hz,
     get_duration,
@@ -45,3 +46,11 @@ def test_delete_frame_cache_files_removes_frames_and_time_file(tmp_path):
     delete_frame_cache_files(tmp_path)
 
     assert sorted(p.name for p in tmp_path.iterdir()) == ["keep.jpg", "notes.txt"]
+
+
+@pytest.mark.parametrize(
+    ("seconds", "expected"),
+    [(0, "00:00:00"), (59.9, "00:00:59"), (61, "00:01:01"), (3725.5, "01:02:05")],
+)
+def test_format_time(seconds, expected):
+    assert format_time(seconds) == expected

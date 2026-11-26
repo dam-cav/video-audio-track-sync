@@ -2,7 +2,6 @@
 # target - wrong language right timing
 
 import argparse
-import math
 import os
 import re
 import subprocess
@@ -18,6 +17,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from common.twins import add_manual_twins, describe_frame_infos, find_twin_frames
 from common.utils import (
     delete_frame_cache_files,
+    format_time,
     get_duration,
     get_fps,
     get_tbn,
@@ -325,10 +325,10 @@ def main():
         pass
     with open("test.html", "a") as pair_preview_file:
         for pair_index, pair in enumerate(twins):
-            old_time = timecodes[pair_index][0]
-            new_time = timecodes[pair_index][-1]
-            old_time_string = f"{math.floor(old_time / 3600):02d}:{math.floor(old_time / 60):02d}:{int(old_time % 60):02d}"
-            new_time_string = f"{math.floor(new_time / 3600):02d}:{math.floor(new_time / 60):02d}:{int(new_time % 60):02d}"
+            old_time = timecodes[pair_index][0] / 1000
+            new_time = timecodes[pair_index][-1] / 1000
+            old_time_string = format_time(old_time)
+            new_time_string = format_time(new_time)
 
             pair_preview_file.write(
                 """
@@ -336,7 +336,7 @@ def main():
                 <h1>Association index {pair_index}</h1>
                 <img src="{source_frames_folder}/img{source_index:05d}.jpg" loading="lazy" style="width: 48%;">
                 <img src="{target_frames_folder}/img{target_index:05d}.jpg" loading="lazy" style="width: 48%;">
-                <p>{old_frame_index}frame {old_sample}sample ({old_time}) --> {new_sample}sample ({new_time})</p>
+                <p>{old_frame_index}frame {old_sample}ms ({old_time}) --> {new_sample}ms ({new_time})</p>
             </div>
             """.format(
                     pair_index=pair_index,

@@ -64,3 +64,9 @@ def get_audio_ext(video_path):
         audio_ext_cmd, shell=True, universal_newlines=True
     )
     return audio_ext.strip()
+
+
+def format_time(seconds):
+    """Format seconds as HH:MM:SS."""
+    seconds = int(seconds)
+    return f"{seconds // 3600:02d}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"

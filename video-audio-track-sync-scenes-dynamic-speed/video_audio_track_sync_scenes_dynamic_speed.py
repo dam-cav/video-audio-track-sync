@@ -2,7 +2,6 @@
 # target - wrong language right timing
 
 import argparse
-import math
 import os
 import re
 import shutil
@@ -19,6 +18,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 from common.twins import add_manual_twins, describe_frame_infos, find_twin_frames
 from common.utils import (
     delete_frame_cache_files,
+    format_time,
     get_audio_ext,
     get_audio_hz,
     get_duration,
@@ -368,8 +368,8 @@ def main():
         for pair_index, pair in enumerate(twins):
             old_time = timecodes[pair_index][0] / source_audio_hz
             new_time = timecodes[pair_index][-1] / source_audio_hz
-            old_time_string = f"{math.floor(old_time / 3600):02d}:{math.floor(old_time / 60):02d}:{int(old_time % 60):02d}"
-            new_time_string = f"{math.floor(new_time / 3600):02d}:{math.floor(new_time / 60):02d}:{int(new_time % 60):02d}"
+            old_time_string = format_time(old_time)
+            new_time_string = format_time(new_time)
 
             pair_preview_file.write(
                 """
