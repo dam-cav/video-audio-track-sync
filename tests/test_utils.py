@@ -1,9 +1,11 @@
+import os
 import shutil
 import subprocess
 
 import pytest
 
 from common.utils import (
+    command_line,
     delete_frame_cache_files,
     format_time,
     get_audio_ext,
@@ -78,3 +80,12 @@ def test_get_fps_keeps_ntsc_rates_exact(tmp_path):
     )  # fmt: skip
 
     assert get_fps(path) == 24000 / 1001
+
+
+def test_command_line_quotes_arguments_for_the_shell():
+    command = command_line(["ffmpeg", "-i", "it's a $file.mkv", "out.wav"])
+
+    if os.name == "nt":
+        assert command == 'ffmpeg -i "it\'s a $file.mkv" out.wav'
+    else:
+        assert command == "ffmpeg -i 'it'\"'\"'s a $file.mkv' out.wav"

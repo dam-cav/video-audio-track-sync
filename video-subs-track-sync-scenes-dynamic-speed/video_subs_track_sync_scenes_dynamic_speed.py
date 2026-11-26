@@ -36,12 +36,14 @@ def capture_frame_info(
     ffmpeg_script,
 ):
     print("Getting video new scene frame information via ffmpeg...")
-    ffmpeg_cmd = (
-        f'{ffmpeg_script} -loglevel quiet -i "{video_path}" '
-        f"-filter_complex \"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/time.txt\" "
-        f'-vsync vfr "{output_folder}/img%05d.jpg"'
-    )
-    subprocess.run(ffmpeg_cmd, shell=True)
+    subprocess.run(
+        [
+            ffmpeg_script, "-loglevel", "quiet", "-i", video_path,
+            "-filter_complex",
+            f"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/time.txt",
+            "-vsync", "vfr", f"{output_folder}/img%05d.jpg",
+        ]
+    )  # fmt: skip
 
     # Parse time.txt to capture frame information
     frame_info = []

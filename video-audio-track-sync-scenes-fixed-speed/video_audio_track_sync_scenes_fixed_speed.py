@@ -10,8 +10,10 @@ import sys
 # Lets "python script.py" find the common package; PyInstaller bundles it anyway.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from common.utils import (
+    command_line,
     delete_frame_cache_files,
     get_audio_hz,
+    get_duration,
     get_fps,
     get_tbn,
     open_folder,
@@ -32,12 +34,15 @@ def capture_frame_info(
     print("Getting video new scene frame information via ffmpeg...")
     # check just first and last edges_frame_search_minutes min (ex: 60 * 15 min = 900 seconds)
     search_range = edges_frame_search_minutes * 60
-    ffmpeg_cmd = (
-        f'{ffmpeg_script} -loglevel quiet -ss 0 -t {search_range} -i "{video_path}" '
-        f"-filter_complex \"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/start_time.txt\" "
-        f'-vsync vfr "{output_folder}/img%03d.jpg"'
-    )
-    subprocess.run(ffmpeg_cmd, shell=True)
+    subprocess.run(
+        [
+            ffmpeg_script, "-loglevel", "quiet",
+            "-ss", "0", "-t", str(search_range), "-i", video_path,
+            "-filter_complex",
+            f"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/start_time.txt",
+            "-vsync", "vfr", f"{output_folder}/img%03d.jpg",
+        ]
+    )  # fmt: skip
 
     matches = []
     with open(f"{output_folder}/start_time.txt", "r") as time_file:
@@ -47,19 +52,20 @@ def capture_frame_info(
             if match:
                 matches.append(match)
 
-    duration_cmd = f'ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "{video_path}"'
-    duration = float(
-        subprocess.check_output(duration_cmd, shell=True, universal_newlines=True)
-    )
+    duration = get_duration(video_path)
 
     start_matches_len = len(matches)
     ss_end_frame_search = duration - search_range
-    ffmpeg_cmd = (
-        f'{ffmpeg_script} -loglevel quiet -ss {ss_end_frame_search} -t {search_range} -i "{video_path}" '
-        f"-filter_complex \"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/end_time.txt\" "
-        f'-vsync vfr -start_number {len(matches) + 1} "{output_folder}/img%03d.jpg"'
-    )
-    subprocess.run(ffmpeg_cmd, shell=True)
+    subprocess.run(
+        [
+            ffmpeg_script, "-loglevel", "quiet",
+            "-ss", str(ss_end_frame_search), "-t", str(search_range), "-i", video_path,
+            "-filter_complex",
+            f"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/end_time.txt",
+            "-vsync", "vfr", "-start_number", str(len(matches) + 1),
+            f"{output_folder}/img%03d.jpg",
+        ]
+    )  # fmt: skip
 
     # Parse end_time.txt to capture frame information
     frame_info = []
@@ -269,25 +275,29 @@ def main():
     output_audio_ext = "opus"
     OPUS_WORKAROUND = ", aformat=channel_layouts=7.1|5.1|stereo"
 
+    output_hz = 48000 if source_audio_hz == 44100 else source_audio_hz
+    output_path = f"{os.path.splitext(target_path)[0]}_synced.{output_audio_ext}"
     if start_delta > 0:
-        ffmpeg_delta_positive_command = (
-            f'{ffmpeg_script} -i "{source_path}" -filter_complex '
-            f'"[0:a]rubberband=tempo={speed_delta}{OPUS_WORKAROUND}[a1]; '
-            f' [a1]adelay={start_delta}|{start_delta}[aout]" -map "[aout]" -ar {48000 if source_audio_hz == 44100 else source_audio_hz} -c:a libopus "{os.path.splitext(target_path)[0]}_synced.{output_audio_ext}"'
-        )
-
-        print(ffmpeg_delta_positive_command, end="\n\n")
-
-        subprocess.run(ffmpeg_delta_positive_command, shell=True)
+        ffmpeg_command = [
+            ffmpeg_script, "-i", source_path,
+            "-filter_complex",
+            f"[0:a]rubberband=tempo={speed_delta}{OPUS_WORKAROUND}[a1]; "
+            + f"[a1]adelay={start_delta}|{start_delta}[aout]",
+            "-map", "[aout]",
+            "-ar", str(output_hz), "-c:a", "libopus", output_path,
+        ]  # fmt: skip
     else:
-        ffmpeg_delta_negative_command = (
-            f'{ffmpeg_script} -i "{source_path}" -filter_complex '
-            f'"[0:a]rubberband=tempo={speed_delta}{OPUS_WORKAROUND}[a1]" -map "[a1]" -ss {abs(start_delta)}ms -ar {48000 if source_audio_hz == 44100 else source_audio_hz} -c:a libopus "{os.path.splitext(target_path)[0]}_synced.{output_audio_ext}"'
-        )
+        ffmpeg_command = [
+            ffmpeg_script, "-i", source_path,
+            "-filter_complex",
+            f"[0:a]rubberband=tempo={speed_delta}{OPUS_WORKAROUND}[a1]",
+            "-map", "[a1]", "-ss", f"{abs(start_delta)}ms",
+            "-ar", str(output_hz), "-c:a", "libopus", output_path,
+        ]  # fmt: skip
 
-        print(ffmpeg_delta_negative_command, end="\n\n")
+    print(command_line(ffmpeg_command), end="\n\n")
 
-        subprocess.run(ffmpeg_delta_negative_command, shell=True)
+    subprocess.run(ffmpeg_command)
 
     open_folder(os.path.dirname(target_path))
 

@@ -17,6 +17,7 @@ from PIL import Image
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from common.twins import add_manual_twins, describe_frame_infos, find_twin_frames
 from common.utils import (
+    command_line,
     delete_frame_cache_files,
     format_time,
     get_audio_ext,
@@ -64,12 +65,14 @@ def capture_frame_info(
     ffmpeg_script,
 ):
     print("Getting video new scene frame information via ffmpeg...")
-    ffmpeg_cmd = (
-        f'{ffmpeg_script} -loglevel quiet -i "{video_path}" '
-        f"-filter_complex \"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/time.txt\" "
-        f'-vsync vfr "{output_folder}/img%05d.jpg"'
-    )
-    subprocess.run(ffmpeg_cmd, shell=True)
+    subprocess.run(
+        [
+            ffmpeg_script, "-loglevel", "quiet", "-i", video_path,
+            "-filter_complex",
+            f"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/time.txt",
+            "-vsync", "vfr", f"{output_folder}/img%05d.jpg",
+        ]
+    )  # fmt: skip
 
     # Parse time.txt to capture frame information
     frame_info = []
@@ -453,9 +456,12 @@ def main():
         end="\n\n",
     )
 
-    ffmpeg_get_audio_command = f'{ffmpeg_script} -i "{source_path}" -vn -acodec copy "{source_path}.{source_audio_ext}"'
+    ffmpeg_get_audio_command = [
+        ffmpeg_script, "-i", source_path, "-vn", "-acodec", "copy",
+        f"{source_path}.{source_audio_ext}",
+    ]  # fmt: skip
     print("--------------------------")
-    print(ffmpeg_get_audio_command)
+    print(command_line(ffmpeg_get_audio_command))
     print("--------------------------")
 
     ffmpeg_convert_audio_command = None
@@ -478,38 +484,47 @@ def main():
             # 16000hz
             # 12000hz
             # 8000hz
-            ffmpeg_convert_audio_command = f'{ffmpeg_script} -i "{source_path}.{source_audio_ext}" -ar {source_audio_hz} -c:a libopus -b:a 320000 "{source_path}.opus"'
+            ffmpeg_convert_audio_command = [
+                ffmpeg_script, "-i", f"{source_path}.{source_audio_ext}",
+                "-ar", str(source_audio_hz), "-c:a", "libopus", "-b:a", "320000",
+                f"{source_path}.opus",
+            ]  # fmt: skip
             print("--------------------------")
-            print(ffmpeg_convert_audio_command)
+            print(command_line(ffmpeg_convert_audio_command))
             print("--------------------------")
             source_audio_ext = "opus"
         else:
             # 44100hz
-            ffmpeg_convert_audio_command = f'{ffmpeg_script} -i "{source_path}.{source_audio_ext}" -ar {source_audio_hz} "{source_path}.wav"'
+            ffmpeg_convert_audio_command = [
+                ffmpeg_script, "-i", f"{source_path}.{source_audio_ext}",
+                "-ar", str(source_audio_hz), f"{source_path}.wav",
+            ]  # fmt: skip
             print("--------------------------")
-            print(ffmpeg_convert_audio_command)
+            print(command_line(ffmpeg_convert_audio_command))
             print("--------------------------")
             source_audio_ext = "wav"
 
     timing_difference_from_matching_start = target_duration / source_duration
 
-    rubberband_command = (
-        f"{rubberband_script} "
-        f'--timemap "{timemap_path}" '
-        f'-t {timing_difference_from_matching_start} "{source_path}.{source_audio_ext}" "{os.path.splitext(target_path)[0]}.{source_audio_ext}"'
-    )
+    rubberband_command = [
+        rubberband_script,
+        "--timemap", timemap_path,
+        "-t", str(timing_difference_from_matching_start),
+        f"{source_path}.{source_audio_ext}",
+        f"{os.path.splitext(target_path)[0]}.{source_audio_ext}",
+    ]  # fmt: skip
     print("--------------------------")
-    print(rubberband_command)
+    print(command_line(rubberband_command))
     print("--------------------------")
 
     # Run commands
-    subprocess.run(ffmpeg_get_audio_command, shell=True)
+    subprocess.run(ffmpeg_get_audio_command)
     print("--------------------------")
     if ffmpeg_convert_audio_command is not None:
-        subprocess.run(ffmpeg_convert_audio_command, shell=True)
+        subprocess.run(ffmpeg_convert_audio_command)
         print("--------------------------")
 
-    subprocess.run(rubberband_command, shell=True)
+    subprocess.run(rubberband_command)
     print("--------------------------")
 
     # Open folder with results

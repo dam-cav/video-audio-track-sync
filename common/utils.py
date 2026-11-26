@@ -1,5 +1,6 @@
 import os
 import platform
+import shlex
 import subprocess
 
 
@@ -28,46 +29,58 @@ def delete_frame_cache_files(directory_path):
             os.remove(file_path)
 
 
+def command_line(cmd):
+    """Command as a string to show to the user, quoted for the current OS."""
+    return subprocess.list2cmdline(cmd) if os.name == "nt" else shlex.join(cmd)
+
+
+def probe(video_path, *args):
+    """Run ffprobe on a file and return its bare output."""
+    return subprocess.check_output(
+        [
+            "ffprobe", "-v", "error", *args,
+            "-of", "default=noprint_wrappers=1:nokey=1", str(video_path),
+        ],
+        text=True,
+    ).strip()  # fmt: skip
+
+
 def get_fps(video_path):
     print("Getting video fps via ffprobe...")
-    fps_cmd = f'ffprobe -loglevel quiet -v error -select_streams v:0 -of default=noprint_wrappers=1:nokey=1 -show_entries stream=r_frame_rate "{video_path}"'
-    fps = subprocess.check_output(fps_cmd, shell=True, universal_newlines=True)
-    fps_numerator = fps.strip().split("/")[0]
-    fps_denominator = fps.strip().split("/")[1]
+    fps = probe(
+        video_path, "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate"
+    )
+    fps_numerator, fps_denominator = fps.split("/")
     return float(fps_numerator) / float(fps_denominator)
 
 
 def get_tbn(video_path):
     print("Getting video tbn via ffprobe...")
-    tbn_cmd = f'ffprobe -loglevel quiet -v error -select_streams v:0 -of default=noprint_wrappers=1:nokey=1 -show_entries stream=time_base "{video_path}"'
-    tbn = subprocess.check_output(tbn_cmd, shell=True, universal_newlines=True)
-    tbn_int_string = tbn.strip().split("/")[1]
-    return int(tbn_int_string)
+    tbn = probe(
+        video_path, "-select_streams", "v:0", "-show_entries", "stream=time_base"
+    )
+    return int(tbn.split("/")[1])
 
 
 def get_duration(video_path):
     print("Getting video duration via ffprobe...")
-    duration_cmd = f'ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "{video_path}"'
-    duration = subprocess.check_output(
-        duration_cmd, shell=True, universal_newlines=True
-    )
-    return float(duration)
+    return float(probe(video_path, "-show_entries", "format=duration"))
 
 
 def get_audio_hz(video_path):
     print("Getting audio hz via ffprobe...")
-    hz_cmd = f'ffprobe -v error -select_streams a:0 -show_entries stream=sample_rate -of default=noprint_wrappers=1:nokey=1 "{video_path}"'
-    hz = subprocess.check_output(hz_cmd, shell=True, universal_newlines=True)
-    return int(hz)
+    return int(
+        probe(
+            video_path, "-select_streams", "a:0", "-show_entries", "stream=sample_rate"
+        )
+    )
 
 
 def get_audio_ext(video_path):
     print("Getting video audio extension via ffprobe...")
-    audio_ext_cmd = f'ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 "{video_path}"'
-    audio_ext = subprocess.check_output(
-        audio_ext_cmd, shell=True, universal_newlines=True
+    return probe(
+        video_path, "-select_streams", "a:0", "-show_entries", "stream=codec_name"
     )
-    return audio_ext.strip()
 
 
 def format_time(seconds):
