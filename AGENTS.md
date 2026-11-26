@@ -73,6 +73,8 @@ House rules. They override any default behaviour of the agent.
   the file name (1-based, while the internal lists are 0-based).
 - ffmpeg/ffprobe, rubberband and ImageMagick are external binaries the user installs; they are
   not Python dependencies and are not bundled in the builds.
+- ImageMagick 6 and later must work: version 7 has the `magick` command, 6 (still the one in
+  Ubuntu 24.04) only the standalone tools such as `mogrify`.
 - The dynamic audio script drives rubberband through `--timemap`: a text file with one
   `source_sample target_sample` pair per line, in samples at the source audio rate, both
   columns strictly increasing. The subtitle script uses the same pairs in milliseconds.
