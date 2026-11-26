@@ -5,9 +5,11 @@ import argparse
 import math
 import os
 import re
+import shutil
 import subprocess
 import sys
 import webbrowser
+from pathlib import PureWindowsPath
 
 import imagehash
 from PIL import Image
@@ -26,11 +28,34 @@ from common.utils import (
 )
 
 
+def mogrify_command(imagemagick):
+    """Command that runs mogrify with ImageMagick 7 (magick) or 6 (standalone mogrify)."""
+    if imagemagick is None:
+        imagemagick = "magick" if shutil.which("magick") else "mogrify"
+    # PureWindowsPath splits on both / and \, whatever the OS.
+    name = PureWindowsPath(imagemagick).stem.lower()
+    return [imagemagick, "mogrify"] if name == "magick" else [imagemagick]
+
+
+def trim_borders(mogrify, image_path):
+    """Crop the black borders of an image in place."""
+    subprocess.run(
+        [
+            *mogrify,
+            "-fuzz", "4%",
+            "-define", "trim:percent-background=0%",
+            "-trim", "+repage",
+            "-format", "jpg",
+            image_path,
+        ]
+    )  # fmt: skip
+
+
 # Function to run FFmpeg command and capture frame information
 def capture_frame_info(
     video_path,
     output_folder,
-    cut_borders,
+    mogrify,
     frame_diff,
     video_tbn,
     video_fps,
@@ -59,9 +84,10 @@ def capture_frame_info(
                 frame_index_in_its_second = round(full_video_index % video_fps)
                 audio_sample = audio_samples_per_frame * (pts / video_pos_per_frame)
 
-                if cut_borders:
-                    imagemagick_cmd = f"magick mogrify -fuzz 4% -define trim:percent-background=0% -trim +repage -format jpg {output_folder}/img{scene_frame_index + 1:05d}.jpg"
-                    subprocess.run(imagemagick_cmd, shell=True)
+                if mogrify:
+                    trim_borders(
+                        mogrify, f"{output_folder}/img{scene_frame_index + 1:05d}.jpg"
+                    )
 
                 hash = None
                 try:
@@ -153,7 +179,10 @@ def main():
         "-rb", "--rubberband", help="rubberband binary path", default="rubberband"
     )
     parser.add_argument(
-        "-im", "--imagemagick", help="magick binary path", default="magick"
+        "-im",
+        "--imagemagick",
+        help="ImageMagick binary, magick (7) or mogrify (6); "
+        "default: magick if found, else mogrify",
     )
 
     ARGS = parser.parse_args()
@@ -165,6 +194,7 @@ def main():
     target_path = ARGS.target_path
     source_cut_borders = ARGS.source_cut_borders
     target_cut_borders = ARGS.target_cut_borders
+    mogrify = mogrify_command(ARGS.imagemagick)
     frame_diff_percentage = ARGS.frame_diff_percentage
 
     # Check if source_path and target_path are valid video files
@@ -221,7 +251,7 @@ def main():
     source_frame_info = capture_frame_info(
         video_path=source_path,
         output_folder=source_frames_folder,
-        cut_borders=source_cut_borders,
+        mogrify=mogrify if source_cut_borders else None,
         frame_diff=frame_diff_percentage,
         video_tbn=source_tbn,
         video_fps=source_fps,
@@ -233,7 +263,7 @@ def main():
     target_frame_info = capture_frame_info(
         video_path=target_path,
         output_folder=target_frames_folder,
-        cut_borders=target_cut_borders,
+        mogrify=mogrify if target_cut_borders else None,
         frame_diff=frame_diff_percentage,
         video_tbn=target_tbn,
         video_fps=target_fps,

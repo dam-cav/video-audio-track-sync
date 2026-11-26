@@ -1,8 +1,10 @@
 import importlib.util
+import shutil
 from pathlib import Path
 
 import pysubs2
 import pytest
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -76,3 +78,46 @@ def test_process_subtitles_retimes_lines(tmp_path):
 
     [line] = pysubs2.load(str(output))
     assert (line.start, line.end, line.text) == (1000, 2500, "Hello")
+
+
+@pytest.mark.parametrize(
+    ("imagemagick", "expected"),
+    [
+        ("magick", ["magick", "mogrify"]),
+        ("/opt/im7/magick", ["/opt/im7/magick", "mogrify"]),
+        (r"C:\ImageMagick\magick.exe", [r"C:\ImageMagick\magick.exe", "mogrify"]),
+        ("mogrify", ["mogrify"]),
+        ("/usr/bin/mogrify", ["/usr/bin/mogrify"]),
+    ],
+)
+def test_mogrify_command_for_given_binary(imagemagick, expected):
+    assert audio.mogrify_command(imagemagick) == expected
+
+
+@pytest.mark.parametrize(
+    ("found", "expected"),
+    [({"magick", "mogrify"}, ["magick", "mogrify"]), ({"mogrify"}, ["mogrify"])],
+)
+def test_mogrify_command_prefers_magick_when_installed(found, expected, monkeypatch):
+    monkeypatch.setattr(
+        audio.shutil,
+        "which",
+        lambda name: f"/usr/bin/{name}" if name in found else None,
+    )
+    assert audio.mogrify_command(None) == expected
+
+
+def test_trim_borders_crops_black_borders(tmp_path):
+    mogrify = audio.mogrify_command(None)
+    if not shutil.which(mogrify[0]):
+        pytest.skip("ImageMagick not installed")
+    image_path = tmp_path / "img00001.jpg"
+    image = Image.new("RGB", (100, 80), "black")
+    image.paste(Image.new("RGB", (60, 40), "white"), (20, 20))
+    image.save(image_path, quality=100)
+
+    audio.trim_borders(mogrify, str(image_path))
+
+    width, height = Image.open(image_path).size
+    assert abs(width - 60) <= 2
+    assert abs(height - 40) <= 2

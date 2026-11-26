@@ -65,7 +65,7 @@ The scripts call these programs, which must be installed separately (or passed b
 
 - **[ffmpeg](https://ffmpeg.org/)** and **ffprobe** (all scripts): scene detection, video information and audio conversion. The fixed-speed script uses ffmpeg's `rubberband` filter, so ffmpeg must be built with librubberband (the Debian/Ubuntu package is).
 - **[rubberband](https://breakfastquay.com/rubberband/)** command line tool (dynamic-speed audio script): applies the scene-by-scene speed changes.
-- **[ImageMagick](https://imagemagick.org/) 7**, the `magick` command (only for `-scb` / `-tcb`): removes black borders from the frames.
+- **[ImageMagick](https://imagemagick.org/) 6 or later** (only for `-scb` / `-tcb`): removes black borders from the frames. Version 7 is used through `magick` when it is on the `PATH`, otherwise the standalone `mogrify` of version 6; `-im` takes the path of either.
 
 On Debian/Ubuntu:
 
