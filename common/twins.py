@@ -11,6 +11,10 @@ def is_sorted(arr):
 def find_twin_frames(
     main_frame_infos, brothers_frame_infos, reverse_main_and_twin=False
 ):
+    # Frames whose image could not be read have no hash and cannot be matched.
+    main_frame_infos = [f for f in main_frame_infos if f["hash"] is not None]
+    brothers_frame_infos = [f for f in brothers_frame_infos if f["hash"] is not None]
+
     pairs = []
     for main_frame_info in main_frame_infos:
         current_pair = {
@@ -81,6 +85,22 @@ def find_twin_frames(
         sys.exit(1)
 
     return pairs
+
+
+def add_manual_twins(twins, start, end):
+    """Make the user-picked (source, target) start and end pairs the first and last ones."""
+    (source_start, target_start), (source_end, target_end) = start, end
+    inner = [
+        twin
+        for twin in twins
+        if source_start < twin["main"] < source_end
+        and target_start < twin["twin"] < target_end
+    ]
+    return [
+        {"main": source_start, "twin": target_start, "distance": 0},
+        *inner,
+        {"main": source_end, "twin": target_end, "distance": 0},
+    ]
 
 
 def describe_frame_infos(frame_dict):

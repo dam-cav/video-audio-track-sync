@@ -1,7 +1,7 @@
 import imagehash
 import pytest
 
-from common.twins import find_twin_frames, is_sorted
+from common.twins import add_manual_twins, find_twin_frames, is_sorted
 
 
 def h(block):
@@ -73,3 +73,30 @@ def test_exits_when_unordered_groups_remain():
 
     with pytest.raises(SystemExit):
         find_twin_frames(main, brothers)
+
+
+def test_ignores_frames_without_hash():
+    main = frames(0, [h(0), None, h(1)])
+    brothers = frames(10, [None, h(0), h(1)])
+
+    pairs = find_twin_frames(main, brothers)
+
+    assert [(p["main"], p["twin"]) for p in pairs] == [(0, 11), (2, 12)]
+
+
+def pair(main, twin):
+    return {"main": main, "twin": twin, "distance": 3}
+
+
+def test_add_manual_twins_adds_start_and_end():
+    twins = add_manual_twins([], (2, 5), (8, 20))
+
+    assert [(t["main"], t["twin"]) for t in twins] == [(2, 5), (8, 20)]
+
+
+def test_add_manual_twins_replaces_matches_outside_or_on_the_edges():
+    found = [pair(2, 6), pair(3, 7), pair(5, 12), pair(8, 19), pair(9, 21)]
+
+    twins = add_manual_twins(found, (2, 5), (8, 20))
+
+    assert [(t["main"], t["twin"]) for t in twins] == [(2, 5), (3, 7), (5, 12), (8, 20)]

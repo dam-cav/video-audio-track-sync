@@ -16,7 +16,7 @@ from PIL import Image
 
 # Lets "python script.py" find the common package; PyInstaller bundles it anyway.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from common.twins import describe_frame_infos, find_twin_frames
+from common.twins import add_manual_twins, describe_frame_infos, find_twin_frames
 from common.utils import (
     delete_frame_cache_files,
     get_audio_ext,
@@ -345,19 +345,11 @@ def main():
             reverse_main_and_twin=False,
         )
 
-    # Re-add manual inserted twins
-    if (
-        twins[0]["main"] > source_start_frame
-    ):  # if it was removed as a duplicate, re-add the manually provided safe start
-        twins.insert(
-            0, {"main": source_start_frame, "twin": target_start_frame, "distance": 0}
-        )
-    if (
-        twins[-1]["main"] < source_end_frame
-    ):  # if it was removed as a duplicate, re-add the manually provided safe end
-        twins.append(
-            {"main": source_end_frame, "twin": target_end_frame, "distance": 0}
-        )
+    twins = add_manual_twins(
+        twins,
+        (source_start_frame, target_start_frame),
+        (source_end_frame, target_end_frame),
+    )
 
     # Timecodes
     timecodes = frame_index_to_timecodes(
