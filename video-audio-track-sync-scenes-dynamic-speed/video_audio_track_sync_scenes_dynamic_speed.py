@@ -14,39 +14,16 @@ from PIL import Image
 
 # Lets "python script.py" find the common package; PyInstaller bundles it anyway.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from common.utils import delete_frame_cache_files, get_fps, get_tbn, open_folder
-
-
-def is_sorted(arr):
-    for i in range(len(arr) - 1):
-        if arr[i] > arr[i + 1]:
-            return False
-    return True
-
-
-def get_duration(video_path):
-    print("Getting video duration via ffprobe...")
-    duration_cmd = f'ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "{video_path}"'
-    duration = subprocess.check_output(
-        duration_cmd, shell=True, universal_newlines=True
-    )
-    return float(duration)
-
-
-def get_audio_hz(video_path):
-    print("Getting audio hz via ffprobe...")
-    hz_cmd = f'ffprobe -v error -select_streams a:0 -show_entries stream=sample_rate -of default=noprint_wrappers=1:nokey=1 "{video_path}"'
-    hz = subprocess.check_output(hz_cmd, shell=True, universal_newlines=True)
-    return int(hz)
-
-
-def get_audio_ext(video_path):
-    print("Getting video audio extension via ffprobe...")
-    audio_ext_cmd = f'ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of default=noprint_wrappers=1:nokey=1 "{video_path}"'
-    audio_ext = subprocess.check_output(
-        audio_ext_cmd, shell=True, universal_newlines=True
-    )
-    return audio_ext.strip()
+from common.twins import describe_frame_infos, find_twin_frames
+from common.utils import (
+    delete_frame_cache_files,
+    get_audio_ext,
+    get_audio_hz,
+    get_duration,
+    get_fps,
+    get_tbn,
+    open_folder,
+)
 
 
 # Function to run FFmpeg command and capture frame information
@@ -113,83 +90,6 @@ def capture_frame_info(
     return frame_info
 
 
-def find_twin_frames(
-    main_frame_infos, brothers_frame_infos, reverse_main_and_twin=False
-):
-    pairs = []
-    for main_frame_info in main_frame_infos:
-        current_pair = {
-            "main": main_frame_info["scene_frame_index"],
-            "twin": None,
-            "distance": float("inf"),
-        }
-        for brothers_frame_info in brothers_frame_infos:
-            hamming_distance = main_frame_info["hash"] - brothers_frame_info["hash"]
-            if hamming_distance < current_pair["distance"]:
-                current_pair["distance"] = hamming_distance
-                current_pair["twin"] = brothers_frame_info["scene_frame_index"]
-        pairs.append(current_pair)
-
-    # remove bad twins
-    # - twin appearing multiple times
-    # - twin not in order
-    double_twin_indexes = {}
-    bad_indexes = []
-
-    # bad side AFTER the reversing
-    # the "bad" side is always the one with the most frames
-    # if it is the source it will be main (because AFTER reversal it is main)
-    # if it is the target it will be twin (because AFTER reversal it is twin)
-    possibly_bad_side = "main" if reverse_main_and_twin else "twin"
-
-    for index, pair in enumerate(pairs):
-        # if requested to use twin as main
-        if reverse_main_and_twin:
-            temp_twin = pair["twin"]
-            pair["twin"] = pair["main"]
-            pair["main"] = temp_twin
-
-        # count frame appearance (will use it to find double appearance)
-        if pair[possibly_bad_side] not in double_twin_indexes:
-            double_twin_indexes[pair[possibly_bad_side]] = []
-        double_twin_indexes[pair[possibly_bad_side]].append(index)
-
-    # remove twin appearing multiple times
-    for value in double_twin_indexes.values():
-        if len(value) > 1:
-            bad_indexes += value
-
-    for bad_index in sorted(bad_indexes, reverse=True):
-        pairs.pop(bad_index)
-
-    # NOTE this only works with 1 frame error groups, but I've never found bigger groups in my tests
-    bad_indexes = []
-    for index, pair in enumerate(pairs):
-        # a frame cannot have a lower index than the previous one
-        if index > 0 and pair[possibly_bad_side] < pairs[index - 1][possibly_bad_side]:
-            bad_indexes.append(index)
-        # a frame cannot have a higher index than the next one
-        if (
-            index < len(pairs) - 1
-            and pair[possibly_bad_side] > pairs[index + 1][possibly_bad_side]
-        ):
-            bad_indexes.append(index)
-
-    for bad_index in sorted(bad_indexes, reverse=True):
-        pairs.pop(bad_index)
-
-    pairs_twin_indexes = [
-        pair[possibly_bad_side] for pair in pairs if pair[possibly_bad_side] in pairs
-    ]
-    if not is_sorted(pairs_twin_indexes):
-        print(
-            "Found a case unhandled by the software: too much unordered groups of frames"
-        )
-        sys.exit(1)
-
-    return pairs
-
-
 def frame_index_to_timecodes(
     pairs,
     source_frame_infos,
@@ -215,23 +115,6 @@ def frame_index_to_timecodes(
         timecodes.append([original_audio_sample_index, new_audo_sample_index])
 
     return timecodes
-
-
-def describe_frame_infos(frame_dict):
-    description = {
-        "scene_frame_index": f"Scene Frame Index: {frame_dict['scene_frame_index']}",
-        "index": f"Index: {frame_dict['index']}",
-        "second_index": f"Index inside second: {frame_dict['second_index']}",
-        "pts": f"PTS (Timestamp): {frame_dict['pts']}",
-        "pts_s": f"PTS (Seconds): {frame_dict['pts_s']:.4f}",
-        "pts_ms": f"PTS (Milliseconds): {frame_dict['pts_ms']:.1f}",
-        "pts_time": f"PTS (Time): {frame_dict['pts_time']:.4f}",
-        "hash": f"Hash String: {frame_dict['hash']!s}",
-    }
-
-    for value in description.values():
-        print(value)
-    print("----------------------------------")
 
 
 def main():

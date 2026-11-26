@@ -9,14 +9,13 @@ import sys
 
 # Lets "python script.py" find the common package; PyInstaller bundles it anyway.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from common.utils import delete_frame_cache_files, get_fps, get_tbn, open_folder
-
-
-def get_audio_hz(video_path):
-    print("Getting audio hz via ffprobe...")
-    hz_cmd = f'ffprobe -v error -select_streams a:0 -show_entries stream=sample_rate -of default=noprint_wrappers=1:nokey=1 "{video_path}"'
-    hz = subprocess.check_output(hz_cmd, shell=True, universal_newlines=True)
-    return int(hz)
+from common.utils import (
+    delete_frame_cache_files,
+    get_audio_hz,
+    get_fps,
+    get_tbn,
+    open_folder,
+)
 
 
 # Function to run FFmpeg command and capture frame information
