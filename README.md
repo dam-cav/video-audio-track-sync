@@ -85,11 +85,21 @@ The toolchain is pinned with [mise](https://mise.jdx.dev/) in `mise.toml`, which
 
 ```
 mise install
-mise x -- pip install -r video-subs-track-sync-scenes-dynamic-speed/requirements.txt
+mise x -- pip install -r requirements-dev.txt
 mise x -- python video-audio-track-sync-scenes-dynamic-speed/video_audio_track_sync_scenes_dynamic_speed.py --help
 ```
 
-The subtitles script's `requirements.txt` is a superset of the other two.
+`requirements-dev.txt` pulls in the dependencies of all the scripts plus the test tools.
+
+Tests, lint and formatting:
+
+```
+mise x -- python -m pytest
+mise x -- ruff check .
+mise x -- ruff format .
+```
+
+The tests that probe real media need `ffmpeg` and `ffprobe` on the `PATH` and are skipped otherwise.
 
 ## License
 

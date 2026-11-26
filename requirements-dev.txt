@@ -1,0 +1,2 @@
+-r video-subs-track-sync-scenes-dynamic-speed/requirements.txt
+pytest==9.2.0

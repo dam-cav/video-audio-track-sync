@@ -1,0 +1,47 @@
+import shutil
+import subprocess
+
+import pytest
+
+from common.utils import (
+    delete_frame_cache_files,
+    get_audio_ext,
+    get_audio_hz,
+    get_duration,
+    get_fps,
+    get_tbn,
+)
+
+
+@pytest.fixture(scope="module")
+def video(tmp_path_factory):
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("ffmpeg/ffprobe not installed")
+    path = tmp_path_factory.mktemp("media") / "clip.mkv"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error",
+            "-f", "lavfi", "-i", "testsrc=size=64x48:rate=25:duration=2",
+            "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=2",
+            "-c:v", "mpeg4", "-c:a", "flac", str(path),
+        ],
+        check=True,
+    )  # fmt: skip
+    return path
+
+
+def test_probes_video_and_audio_streams(video):
+    assert get_fps(video) == 25.0
+    assert get_tbn(video) == 1000
+    assert get_duration(video) == pytest.approx(2.0, abs=0.1)
+    assert get_audio_hz(video) == 48000
+    assert get_audio_ext(video) == "flac"
+
+
+def test_delete_frame_cache_files_removes_frames_and_time_file(tmp_path):
+    for name in ["img00001.jpg", "img00002.jpg", "time.txt", "keep.jpg", "notes.txt"]:
+        (tmp_path / name).touch()
+
+    delete_frame_cache_files(tmp_path)
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["keep.jpg", "notes.txt"]

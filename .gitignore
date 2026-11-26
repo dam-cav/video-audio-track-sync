@@ -3,3 +3,4 @@
 **/SOURCE_FRAMES
 **/TARGET_FRAMES
 .venv
+.pytest_cache
