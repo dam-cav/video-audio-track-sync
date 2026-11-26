@@ -94,11 +94,11 @@ def capture_frame_info(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Adjusts audio duration based on 2 safe frame pairs of videos"
+        description="Fit the source audio to the target video at a single fixed speed, from a pair of matching scenes near the start and one near the end."
     )
 
     parser.add_argument(
-        "-sp", "--source-path", help="viddeo with wrong timing", default="INPUT"
+        "-sp", "--source-path", help="video with wrong timing", default="INPUT"
     )
     parser.add_argument(
         "-tp", "--target-path", help="video with right timing", default="INPUT"

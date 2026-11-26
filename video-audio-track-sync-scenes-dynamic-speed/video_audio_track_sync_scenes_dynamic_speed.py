@@ -119,7 +119,7 @@ def frame_index_to_timecodes(
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Adjusts audio duration based on 2 safe frame pairs of videos"
+        description="Fit the source audio to the target video scene by scene, following speed changes and missing scenes."
     )
 
     parser.add_argument(
@@ -131,13 +131,13 @@ def main():
     parser.add_argument(
         "-scb",
         "--source-cut-borders",
-        help="need to remove black borders from source frames",
+        help="remove black borders from source frames",
         action="store_true",
     )
     parser.add_argument(
         "-tcb",
         "--target-cut-borders",
-        help="need to remove black borders from target frames",
+        help="remove black borders from target frames",
         action="store_true",
     )
     parser.add_argument(

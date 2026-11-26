@@ -147,7 +147,7 @@ def process_subtitles(input_file, output_file, pairs):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Adjusts audio duration based on 2 safe frame pairs of videos"
+        description="Fit the source subtitles to the target video scene by scene, following speed changes and missing scenes."
     )
 
     parser.add_argument(
@@ -157,7 +157,7 @@ def main():
         "-tp", "--target-path", help="video with right timing", default="INPUT"
     )
     parser.add_argument(
-        "-ssp", "--source-sub-path", help="sub with wrong timing", default="INPUT"
+        "-ssp", "--source-sub-path", help="subtitles with wrong timing", default="INPUT"
     )
     parser.add_argument(
         "-fdp",
