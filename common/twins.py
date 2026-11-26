@@ -73,9 +73,7 @@ def find_twin_frames(
     for bad_index in sorted(bad_indexes, reverse=True):
         pairs.pop(bad_index)
 
-    pairs_twin_indexes = [
-        pair[possibly_bad_side] for pair in pairs if pair[possibly_bad_side] in pairs
-    ]
+    pairs_twin_indexes = [pair[possibly_bad_side] for pair in pairs]
     if not is_sorted(pairs_twin_indexes):
         print(
             "Found a case unhandled by the software: too much unordered groups of frames"

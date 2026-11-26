@@ -1,4 +1,5 @@
 import imagehash
+import pytest
 
 from common.twins import find_twin_frames, is_sorted
 
@@ -64,3 +65,11 @@ def test_drops_twins_out_of_order():
     assert is_sorted(twins)
     assert twins[:2] == [10, 11]
     assert twins[-1] == 15
+
+
+def test_exits_when_unordered_groups_remain():
+    main = frames(0, [h(0), h(1), h(5), h(6), h(2), h(3)])
+    brothers = frames(10, [h(0), h(1), h(2), h(3), h(4), h(5), h(6)])
+
+    with pytest.raises(SystemExit):
+        find_twin_frames(main, brothers)
