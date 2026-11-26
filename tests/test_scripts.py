@@ -7,7 +7,13 @@ import pysubs2
 import pytest
 from PIL import Image
 
-from common.utils import get_audio_ext, get_audio_hz, get_duration
+from common.utils import (
+    get_audio_ext,
+    get_audio_hz,
+    get_audio_start,
+    get_duration,
+    get_tbn,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -330,3 +336,42 @@ def test_process_subtitles_drops_lines_before_the_target_start(tmp_path):
         (0, 500, "Clamped"),
         (2000, 2500, "After"),
     ]
+
+
+def test_audio_samples_count_from_the_start_of_the_audio_track(tmp_path):
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("ffmpeg/ffprobe not installed")
+    # red for 1 s then green, with the audio starting 0.5 s after the video
+    video = tmp_path / "late audio.mkv"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error",
+            "-f", "lavfi", "-i",
+            "color=s=64x48:r=25:d=2,format=rgb24,geq=r='lt(T,1)*255':g='gte(T,1)*255':b=0",
+            "-itsoffset", "0.5", "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=2",
+            "-map", "0", "-map", "1", "-c:v", "mpeg4", "-q:v", "2", "-c:a", "flac",
+            str(video),
+        ],
+        check=True,
+    )  # fmt: skip
+    frames_dir = tmp_path / "frames"
+    frames_dir.mkdir()
+    audio_start = get_audio_start(video)
+
+    [scene] = audio.capture_frame_info(
+        video_path=str(video),
+        output_folder=str(frames_dir),
+        mogrify=None,
+        frame_diff=30,
+        video_tbn=get_tbn(video),
+        video_fps=25,
+        video_pos_per_frame=get_tbn(video) / 25,
+        audio_hz=48000,
+        audio_start=audio_start,
+        ffmpeg_script="ffmpeg",
+    )
+
+    assert audio_start == 0.5
+    assert scene["pts_time"] == 1.0
+    # 1 s into the video is 0.5 s into the audio track
+    assert scene["audio_sample"] == 24000

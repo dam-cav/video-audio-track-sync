@@ -23,6 +23,7 @@ from common.utils import (
     format_time,
     get_audio_ext,
     get_audio_hz,
+    get_audio_start,
     get_duration,
     get_fps,
     get_tbn,
@@ -64,7 +65,8 @@ def capture_frame_info(
     video_tbn,
     video_fps,
     video_pos_per_frame,
-    audio_samples_per_frame,
+    audio_hz,
+    audio_start,
     ffmpeg_script,
 ):
     print("Getting video new scene frame information via ffmpeg...")
@@ -89,7 +91,8 @@ def capture_frame_info(
                 full_video_index = round(pts / video_pos_per_frame)
                 scene_frame_index = int(match.group(1))
                 frame_index_in_its_second = round(full_video_index % video_fps)
-                audio_sample = audio_samples_per_frame * (pts / video_pos_per_frame)
+                # Extracted audio loses its start time: its sample 0 is at audio_start
+                audio_sample = (pts / video_tbn - audio_start) * audio_hz
 
                 if mogrify:
                     trim_borders(
@@ -276,7 +279,7 @@ def main():
     source_tbn = get_tbn(source_path, ffprobe)
     source_pos_per_frame = source_tbn / source_fps
     source_audio_hz = get_audio_hz(source_path, ffprobe)
-    source_audio_samples_per_frame = source_audio_hz / source_fps
+    source_audio_start = get_audio_start(source_path, ffprobe)
     source_duration = get_duration(source_path, ffprobe)
 
     # Get FPS and TBN for the target video
@@ -305,7 +308,8 @@ def main():
         video_tbn=source_tbn,
         video_fps=source_fps,
         video_pos_per_frame=source_pos_per_frame,
-        audio_samples_per_frame=source_audio_samples_per_frame,
+        audio_hz=source_audio_hz,
+        audio_start=source_audio_start,
         ffmpeg_script=ffmpeg_script,
     )
     open_folder(target_frames_folder)
@@ -317,7 +321,8 @@ def main():
         video_tbn=target_tbn,
         video_fps=target_fps,
         video_pos_per_frame=target_pos_per_frame,
-        audio_samples_per_frame=0,
+        audio_hz=0,
+        audio_start=0,
         ffmpeg_script=ffmpeg_script,
     )
 

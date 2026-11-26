@@ -102,6 +102,20 @@ def get_audio_hz(video_path, ffprobe="ffprobe"):
     )
 
 
+def get_audio_start(video_path, ffprobe="ffprobe"):
+    """Time in seconds at which the first audio track starts."""
+    print("Getting audio start time via ffprobe...")
+    start = probe(
+        ffprobe,
+        video_path,
+        "-select_streams",
+        "a:0",
+        "-show_entries",
+        "stream=start_time",
+    )
+    return 0.0 if start == "N/A" else float(start)
+
+
 def get_audio_ext(video_path, ffprobe="ffprobe"):
     print("Getting video audio extension via ffprobe...")
     return probe(
