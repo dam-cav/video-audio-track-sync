@@ -42,7 +42,7 @@ def capture_frame_info(
             ffmpeg_script, "-loglevel", "quiet", "-i", video_path,
             "-filter_complex",
             f"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/time.txt",
-            "-vsync", "vfr", f"{output_folder}/img%05d.jpg",
+            "-fps_mode", "vfr", f"{output_folder}/img%05d.jpg",
         ]
     )  # fmt: skip
 

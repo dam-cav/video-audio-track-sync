@@ -42,7 +42,7 @@ def capture_frame_info(
             "-ss", "0", "-t", str(search_range), "-i", video_path,
             "-filter_complex",
             f"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/start_time.txt",
-            "-vsync", "vfr", f"{output_folder}/img%03d.jpg",
+            "-fps_mode", "vfr", f"{output_folder}/img%03d.jpg",
         ]
     )  # fmt: skip
 
@@ -64,7 +64,7 @@ def capture_frame_info(
             "-ss", str(ss_end_frame_search), "-t", str(search_range), "-i", video_path,
             "-filter_complex",
             f"select='gt(scene,{frame_diff / 100})',metadata=print:file={output_folder}/end_time.txt",
-            "-vsync", "vfr", "-start_number", str(len(matches) + 1),
+            "-fps_mode", "vfr", "-start_number", str(len(matches) + 1),
             f"{output_folder}/img%03d.jpg",
         ]
     )  # fmt: skip
