@@ -2,6 +2,7 @@
 # target - wrong language right timing
 
 import argparse
+import itertools
 import os
 import re
 import subprocess
@@ -105,42 +106,26 @@ def frame_index_to_timecodes(
 
 
 def find_bounds_and_interpolate(pairs, ms):
-    lower_pair = None
-    upper_pair = None
-
-    for pair in pairs:
-        if pair[0] <= ms:
-            lower_pair = pair
-        else:
-            upper_pair = pair
+    """Map a source time to the target, extrapolating past the first and last pair."""
+    for lower, upper in itertools.pairwise(pairs):
+        if ms < upper[0]:
             break
-
-    if not lower_pair or not upper_pair:
-        return None
-
-    # Calculate the interpolated target time
-    time_diff_ratio = (ms - lower_pair[0]) / (upper_pair[0] - lower_pair[0])
-    target_time = lower_pair[1] + time_diff_ratio * (upper_pair[1] - lower_pair[1])
-
-    return target_time
+    # Past the last pair the loop ends on the last segment, before the first on the first
+    time_diff_ratio = (ms - lower[0]) / (upper[0] - lower[0])
+    return lower[1] + time_diff_ratio * (upper[1] - lower[1])
 
 
 def process_subtitles(input_file, output_file, pairs):
     subs = pysubs2.load(input_file)
 
     for line in subs:
-        # Get the start and end time in milliseconds
-        start_ms = line.start
-        end_ms = line.end
+        line.start = int(find_bounds_and_interpolate(pairs, line.start))
+        line.end = int(find_bounds_and_interpolate(pairs, line.end))
 
-        # Interpolate new timings
-        new_start_ms = find_bounds_and_interpolate(pairs, start_ms)
-        new_end_ms = find_bounds_and_interpolate(pairs, end_ms)
-
-        if new_start_ms is not None:
-            line.start = int(new_start_ms)
-        if new_end_ms is not None:
-            line.end = int(new_end_ms)
+    # Lines that fall before the start of the target are cut off with it
+    subs.events = [line for line in subs if line.end > 0]
+    for line in subs:
+        line.start = max(0, line.start)
 
     # Save the modified subtitle file
     subs.save(output_file)

@@ -64,7 +64,15 @@ PAIRS = [[0, 0], [1000, 2000], [2000, 3000]]
 
 @pytest.mark.parametrize(
     ("ms", "expected"),
-    [(0, 0), (500, 1000), (1000, 2000), (1500, 2500), (-1, None), (2500, None)],
+    [
+        (0, 0),
+        (500, 1000),
+        (1000, 2000),
+        (1500, 2500),
+        (2000, 3000),
+        (-100, -200),
+        (2500, 3500),
+    ],
 )
 def test_find_bounds_and_interpolate(ms, expected):
     assert subs.find_bounds_and_interpolate(PAIRS, ms) == expected
@@ -302,3 +310,23 @@ def test_audio_extract_command_padding_adds_silence(tmp_path):
 
     # 22050 samples at 44.1 kHz are 0.5 s
     assert get_duration(f"{video}.{ext}") == pytest.approx(1.5, abs=0.001)
+
+
+def test_process_subtitles_drops_lines_before_the_target_start(tmp_path):
+    source = tmp_path / "source.srt"
+    output = tmp_path / "output.srt"
+    original = pysubs2.SSAFile()
+    original.append(pysubs2.SSAEvent(start=0, end=400, text="Cut off"))
+    original.append(pysubs2.SSAEvent(start=800, end=1500, text="Clamped"))
+    original.append(pysubs2.SSAEvent(start=3000, end=3500, text="After"))
+    original.save(str(source))
+
+    # the target starts 1 s into the source
+    subs.process_subtitles(str(source), str(output), [[1000, 0], [2000, 1000]])
+
+    assert [
+        (line.start, line.end, line.text) for line in pysubs2.load(str(output))
+    ] == [
+        (0, 500, "Clamped"),
+        (2000, 2500, "After"),
+    ]
