@@ -36,19 +36,14 @@ subs = load(
 
 def test_audio_timecodes_map_source_samples_to_target_samples():
     source_frames = {3: {"audio_sample": 48000.7}}
-    target_frames = {5: {"index": 50}}
+    target_frames = {5: {"pts_s": 2.0417}}
 
     timecodes = audio.frame_index_to_timecodes(
-        [{"main": 3, "twin": 5}],
-        source_frames,
-        target_frames,
-        source_fps=25,
-        target_fps=25,
-        source_audio_samples_per_frame=48000 / 25,
+        [{"main": 3, "twin": 5}], source_frames, target_frames, source_audio_hz=48000
     )
 
-    # target frame 50 at 25 fps is 2 s, that is sample 96000 at 48 kHz
-    assert timecodes == [[48000, 96000]]
+    # 2.0417 s at 48 kHz, not snapped to a source frame
+    assert timecodes == [[48000, 98002]]
 
 
 def test_subs_timecodes_pair_source_and_target_milliseconds():

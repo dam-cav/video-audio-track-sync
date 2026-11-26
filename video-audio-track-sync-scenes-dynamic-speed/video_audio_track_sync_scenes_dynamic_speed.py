@@ -117,28 +117,18 @@ def capture_frame_info(
 
 
 def frame_index_to_timecodes(
-    pairs,
-    source_frame_infos,
-    target_frame_infos,
-    source_fps,
-    target_fps,
-    source_audio_samples_per_frame,
+    pairs, source_frame_infos, target_frame_infos, source_audio_hz
 ):
+    """Map each pair of frames to [source sample, target sample] at the source audio rate."""
     timecodes = []
     for pair in pairs:
         current_source_frame = source_frame_infos[pair["main"]]
         matching_target_frame = target_frame_infos[pair["twin"]]
 
-        # first of the pair
         original_audio_sample_index = int(current_source_frame["audio_sample"])
-        # second of the pair
-        second_using_target_fps = matching_target_frame["index"] / target_fps
-        corresponding_fps_in_source = round(second_using_target_fps * source_fps)
-        new_audo_sample_index = round(
-            source_audio_samples_per_frame * corresponding_fps_in_source
-        )
+        new_audio_sample_index = round(matching_target_frame["pts_s"] * source_audio_hz)
 
-        timecodes.append([original_audio_sample_index, new_audo_sample_index])
+        timecodes.append([original_audio_sample_index, new_audio_sample_index])
 
     return timecodes
 
@@ -353,12 +343,7 @@ def main():
 
     # Timecodes
     timecodes = frame_index_to_timecodes(
-        twins,
-        source_frame_info,
-        target_frame_info,
-        source_fps,
-        target_fps,
-        source_audio_samples_per_frame,
+        twins, source_frame_info, target_frame_info, source_audio_hz
     )
 
     # Build html to show pairs in the browser
