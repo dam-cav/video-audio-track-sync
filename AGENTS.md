@@ -62,9 +62,10 @@ House rules. They override any default behaviour of the agent.
   Actions workflows produce on every push to `master`/`dev`. Development happens on Linux; file
   paths, shell quoting and the "open folder" helper must work on both.
 - Three standalone CLI scripts, one folder each with its own `requirements.txt` and `.spec`,
-  sharing `common/utils.py`. The double import in each script (`common.utils` when frozen,
-  `utils` from source) is what lets both the frozen build and `python script.py` work; keep
-  both paths working, together with `pathex`/`datas`/`hiddenimports` in the `.spec` files.
+  sharing the `common` package. Each script puts the repo root on `sys.path` so that
+  `python script.py` finds `common`; PyInstaller finds it through `pathex=['..']` in the `.spec`
+  files. Both the frozen build and the source run must keep working.
+- `common` must stay importable without third-party packages: the fixed-speed script has none.
 - Naming used throughout: *source* is the video with the right language but wrong timing (its
   audio or subtitles get retimed), *target* is the video with the right timing.
 - The scripts are interactive: they dump scene-change frames to `SOURCE_FRAMES/` and

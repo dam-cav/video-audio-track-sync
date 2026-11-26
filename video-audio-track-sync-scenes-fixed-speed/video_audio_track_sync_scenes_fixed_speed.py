@@ -7,13 +7,9 @@ import re
 import subprocess
 import sys
 
-sys.path.append(os.path.join(os.path.dirname(__file__), "..", "common"))
-if getattr(sys, "frozen", False):
-    # The application is running in a bundled form created by PyInstaller
-    from common.utils import *
-else:
-    # The application is running in a normal Python environment
-    from utils import *
+# Lets "python script.py" find the common package; PyInstaller bundles it anyway.
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from common.utils import delete_frame_cache_files, get_fps, get_tbn, open_folder
 
 
 def get_audio_hz(video_path):
