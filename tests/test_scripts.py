@@ -121,3 +121,11 @@ def test_trim_borders_crops_black_borders(tmp_path):
     width, height = Image.open(image_path).size
     assert abs(width - 60) <= 2
     assert abs(height - 40) <= 2
+
+
+def test_write_timemap(tmp_path):
+    path = tmp_path / "timecodes.txt"
+
+    audio.write_timemap(path, [[0, 1], [48000, 96000]])
+
+    assert path.read_text() == "0 1\n48000 96000\n"

@@ -143,6 +143,12 @@ def frame_index_to_timecodes(
     return timecodes
 
 
+def write_timemap(path, timecodes):
+    """Write the source/target sample pairs in the format of rubberband --timemap."""
+    with open(path, "w") as out_file:
+        out_file.writelines(f"{pair[0]} {pair[1]}\n" for pair in timecodes)
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Fit the source audio to the target video scene by scene, following speed changes and missing scenes."
@@ -210,7 +216,7 @@ def main():
     source_frames_folder = "SOURCE_FRAMES"
     target_frames_folder = "TARGET_FRAMES"
 
-    source_video_folder = os.path.dirname(source_path)
+    timemap_path = os.path.join(os.path.dirname(source_path), "timecodes.txt")
 
     # Create output folders if they don't exist
     os.makedirs(source_frames_folder, exist_ok=True)
@@ -462,9 +468,7 @@ def main():
     for retime in append_retime_timecodes:
         timecodes.insert(retime["index"], retime["pair"])
 
-    with open(source_video_folder + "\\timecodes.txt", "w") as out_file:
-        for pair in timecodes:
-            out_file.write(f"{pair[0]} {pair[1]}\n")
+    write_timemap(timemap_path, timecodes)
 
     # Print commands to run
     print(
@@ -514,7 +518,7 @@ def main():
 
     rubberband_command = (
         f"{rubberband_script} "
-        f'--timemap "{source_video_folder}\\timecodes.txt" '
+        f'--timemap "{timemap_path}" '
         f'-t {timing_difference_from_matching_start} "{source_path}.{source_audio_ext}" "{os.path.splitext(target_path)[0]}.{source_audio_ext}"'
     )
     print("--------------------------")
