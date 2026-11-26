@@ -46,6 +46,7 @@ def capture_frame_info(
             "-fps_mode", "vfr", f"{output_folder}/img%03d.jpg",
         ],
         check=True,
+        stdin=subprocess.DEVNULL,
     )  # fmt: skip
 
     matches = []
@@ -70,6 +71,7 @@ def capture_frame_info(
             f"{output_folder}/img%03d.jpg",
         ],
         check=True,
+        stdin=subprocess.DEVNULL,
     )  # fmt: skip
 
     # Parse end_time.txt to capture frame information
@@ -310,7 +312,7 @@ def main():
 
     print(command_line(ffmpeg_command), end="\n\n")
 
-    subprocess.run(ffmpeg_command, check=True)
+    subprocess.run(ffmpeg_command, check=True, stdin=subprocess.DEVNULL)
 
     open_folder(os.path.dirname(target_path))
 

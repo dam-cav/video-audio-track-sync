@@ -53,6 +53,7 @@ def trim_borders(mogrify, image_path):
             image_path,
         ],
         check=True,
+        stdin=subprocess.DEVNULL,
     )  # fmt: skip
 
 
@@ -78,6 +79,7 @@ def capture_frame_info(
             "-fps_mode", "vfr", f"{output_folder}/img%05d.jpg",
         ],
         check=True,
+        stdin=subprocess.DEVNULL,
     )  # fmt: skip
 
     # Parse time.txt to capture frame information
@@ -534,10 +536,10 @@ def main():
     print("--------------------------")
 
     # Run commands
-    subprocess.run(ffmpeg_get_audio_command, check=True)
+    subprocess.run(ffmpeg_get_audio_command, check=True, stdin=subprocess.DEVNULL)
     print("--------------------------")
 
-    subprocess.run(rubberband_command, check=True)
+    subprocess.run(rubberband_command, check=True, stdin=subprocess.DEVNULL)
     print("--------------------------")
 
     # Open folder with results

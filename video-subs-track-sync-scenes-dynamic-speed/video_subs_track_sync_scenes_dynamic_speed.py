@@ -47,6 +47,7 @@ def capture_frame_info(
             "-fps_mode", "vfr", f"{output_folder}/img%05d.jpg",
         ],
         check=True,
+        stdin=subprocess.DEVNULL,
     )  # fmt: skip
 
     # Parse time.txt to capture frame information
