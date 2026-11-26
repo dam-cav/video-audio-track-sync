@@ -148,16 +148,17 @@ def test_write_timemap(tmp_path):
     assert path.read_text() == "0 1\n48000 96000\n"
 
 
-def test_fixed_speed_frame_images_match_their_frame_info(tmp_path):
+@pytest.mark.parametrize("duration", [150, 40])
+def test_fixed_speed_frame_images_match_their_frame_info(tmp_path, duration):
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         pytest.skip("ffmpeg/ffprobe not installed")
-    # 150 s at 5 fps, switching between red and green every 10 s
+    # 5 fps, switching between red and green every 10 s
     video = tmp_path / "scenes.mkv"
     subprocess.run(
         [
             "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
             (
-                "color=s=64x48:r=5:d=150,format=rgb24,"
+                f"color=s=64x48:r=5:d={duration},format=rgb24,"
                 "geq=r='mod(floor(T/10),2)*255':g='mod(floor(T/10)+1,2)*255':b=0"
             ),
             "-c:v", "mpeg4", "-q:v", "2", str(video),
@@ -180,7 +181,8 @@ def test_fixed_speed_frame_images_match_their_frame_info(tmp_path):
     )
 
     # scene changes every 10 s in the first and in the last minute
-    assert len(frame_info) >= 10
+    assert len(frame_info) >= 6
+    assert all(0 < info["pts_time"] < duration for info in frame_info)
     assert len(list(frames_dir.glob("img*.jpg"))) == len(frame_info)
     for number, info in enumerate(frame_info, start=1):
         red, green, _ = Image.open(frames_dir / f"img{number:03d}.jpg").getpixel(
