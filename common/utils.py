@@ -128,6 +128,86 @@ def get_audio_ext(video_path, ffprobe="ffprobe"):
     )
 
 
+def get_audio_channels(video_path, ffprobe="ffprobe"):
+    """Number of channels of the first audio track."""
+    print("Getting audio channels via ffprobe...")
+    return int(
+        probe(
+            ffprobe,
+            video_path,
+            "-select_streams",
+            "a:0",
+            "-show_entries",
+            "stream=channels",
+        )
+    )
+
+
+def get_audio_bitrate(video_path, ffprobe="ffprobe"):
+    """Bit rate of the first audio track in bit/s, or None when unknown.
+
+    Matroska and WebM do not store it: then it is the size of the audio packets
+    over their duration."""
+    print("Getting audio bit rate via ffprobe...")
+    rate = probe(
+        ffprobe,
+        video_path,
+        "-select_streams",
+        "a:0",
+        "-show_entries",
+        "stream=bit_rate",
+    )
+    if rate.isdigit():
+        return int(rate)
+    packets = probe(
+        ffprobe, video_path, "-select_streams", "a:0",
+        "-show_entries", "packet=size,pts_time",
+    ).split()  # fmt: skip
+    sizes = [int(value) for value in packets[1::2] if value.isdigit()]
+    times = [float(value) for value in packets[0::2] if value != "N/A"]
+    if len(times) < 2 or max(times) <= min(times):
+        return None
+    return round(sum(sizes) * 8 / (max(times) - min(times)))
+
+
+LOSSLESS_CODECS = ("flac", "alac", "wavpack", "tta", "truehd", "mlp", "ape")
+OPUS_RATES = (48000, 24000, 16000, 12000, 8000)
+
+
+def output_audio_format(
+    codec, bitrate, channels, hz, forced_codec=None, forced_kbps=None
+):
+    """How to encode the result so that it is not worse than the source audio.
+
+    A lossless source gives FLAC. A lossy one gives Opus at 1.25 times its bit
+    rate: Opus is at least as good as the usual lossy codecs at the same rate,
+    and the margin covers the loss of encoding again. forced_codec ("opus" or
+    "flac") and forced_kbps (Opus kb/s) override the choice.
+
+    Returns the file extension, the ffmpeg encoder arguments and a filter for
+    the end of the audio filter chain ("" when none is needed).
+    """
+    lossless = codec.startswith("pcm_") or codec in LOSSLESS_CODECS
+    if forced_codec == "flac" or (
+        forced_codec is None and forced_kbps is None and lossless
+    ):
+        return "flac", ["-c:a", "flac"], ""
+    if forced_kbps:
+        kbps = forced_kbps
+    elif bitrate and not lossless:
+        kbps = -(-bitrate * 1.25 // 8000) * 8
+    else:
+        # unknown or lossless source: transparent Opus
+        kbps = 128 * channels
+    # the range libopus takes
+    kbps = int(min(max(kbps, 16 * channels), 256 * channels))
+    args = ["-c:a", "libopus", "-b:a", f"{kbps}k"]
+    if hz not in OPUS_RATES:
+        args += ["-ar", "48000"]
+    # libopus rejects layouts like 5.1(side)
+    return "opus", args, "aformat=channel_layouts=7.1|5.1|stereo|mono"
+
+
 def format_time(seconds):
     """Format seconds as HH:MM:SS."""
     seconds = int(seconds)

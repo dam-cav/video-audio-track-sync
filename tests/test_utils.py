@@ -9,11 +9,14 @@ from common.utils import (
     delete_frame_cache_files,
     ffprobe_path,
     format_time,
+    get_audio_bitrate,
+    get_audio_channels,
     get_audio_ext,
     get_audio_hz,
     get_duration,
     get_fps,
     get_tbn,
+    output_audio_format,
     run_cli,
 )
 
@@ -142,3 +145,65 @@ def test_run_cli_reports_missing_programs():
         run_cli(main)
 
     assert exit.value.code == "Not found: /nonexistent/ffmpeg"
+
+
+@pytest.mark.parametrize(
+    ("container", "codec_args"),
+    [
+        ("webm", ["-c:a", "libopus", "-b:a", "96k", "-vbr", "off"]),
+        ("mp4", ["-c:a", "aac", "-b:a", "96k"]),
+    ],
+)
+def test_get_audio_bitrate_with_and_without_a_stored_rate(
+    tmp_path, container, codec_args
+):
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("ffmpeg/ffprobe not installed")
+    path = tmp_path / f"clip.{container}"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error",
+            "-f", "lavfi", "-i", "anoisesrc=d=10:r=48000:a=0.3:s=1",
+            "-ac", "2", *codec_args, str(path),
+        ],
+        check=True,
+    )  # fmt: skip
+
+    assert get_audio_channels(path) == 2
+    assert get_audio_bitrate(path) == pytest.approx(96000, rel=0.15)
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        # lossy: Opus at 1.25 times the rate, rounded up to 8 kb/s
+        (("opus", 100000, 2, 48000), ("opus", ["-c:a", "libopus", "-b:a", "128k"])),
+        # 44.1 kHz is not an Opus rate
+        (
+            ("aac", 96000, 2, 44100),
+            ("opus", ["-c:a", "libopus", "-b:a", "120k", "-ar", "48000"]),
+        ),
+        # mono keeps one channel and its own range
+        (("mp3", 320000, 1, 48000), ("opus", ["-c:a", "libopus", "-b:a", "256k"])),
+        (("aac", 8000, 1, 48000), ("opus", ["-c:a", "libopus", "-b:a", "16k"])),
+        # unknown rate: transparent Opus
+        (("vorbis", None, 2, 48000), ("opus", ["-c:a", "libopus", "-b:a", "256k"])),
+        # lossless stays lossless
+        (("pcm_s16le", 1536000, 2, 44100), ("flac", ["-c:a", "flac"])),
+        (("flac", 900000, 2, 48000), ("flac", ["-c:a", "flac"])),
+    ],
+)
+def test_output_audio_format_follows_the_source(source, expected):
+    assert output_audio_format(*source)[:2] == expected
+
+
+def test_output_audio_format_can_be_forced():
+    assert output_audio_format("opus", 100000, 2, 48000, forced_codec="flac")[:2] == (
+        "flac",
+        ["-c:a", "flac"],
+    )
+    assert output_audio_format("flac", None, 2, 48000, forced_kbps=192)[:2] == (
+        "opus",
+        ["-c:a", "libopus", "-b:a", "192k"],
+    )
+    assert output_audio_format("aac", 96000, 2, 48000, forced_kbps=900)[1][-1] == "512k"
