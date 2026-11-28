@@ -24,7 +24,7 @@ Every script prints its options with `-h` / `--help`.
 - Looks for scene changes only in the first and last minutes of both videos (`-efsm`, 15 by default).
 - Stretches the audio at a single fixed speed, the ratio between the durations of the two picked segments.
 - Trims or pads the beginning of the source audio so that the start pair lines up.
-- Writes `<target name>_synced.opus` next to the target video.
+- Writes `<target name>_synced.opus` (or `.flac`, see below) next to the target video.
 
 Simpler and faster; use it when the two videos have the same scenes and differ only in speed and start offset.
 
@@ -39,7 +39,7 @@ video_audio_track_sync_scenes_fixed_speed -sp source.mkv -tp target.mkv
 - Detects scene changes over the whole videos and matches the scenes in between the picked pairs by image similarity.
 - Shows the matched pairs in a browser page, where wrong ones can be spotted and removed by index.
 - Retimes the audio scene by scene with rubberband, so it can follow speed changes and scenes missing from one of the videos (within limits).
-- Writes the retimed audio next to the target video, named after it.
+- Writes the retimed audio next to the target video, named after it (`.opus` or `.flac`, see below).
 
 Use it when the videos have different or varying speeds, or scenes missing from either of them.
 
@@ -54,6 +54,10 @@ video_audio_track_sync_scenes_dynamic_speed -sp source.mkv -tp target.mkv
 Target scenes that the source lacks, including a target that starts before the source, are silent by default; `-ms target` fills them with the audio of the target instead, brought to the loudness of the source audio.
 
 Some sources have their audio a little late or early compared to their own picture, which the frame pairs cannot see. The script measures that offset by comparing the retimed audio with the audio of the target, as dubs share music and effects, and moves the result by it when the match is clear; `-ko` keeps the audio where the pairs put it.
+
+### Audio output
+
+Both audio scripts encode the result once, at the end, so that it is not worse than the source audio: Opus at 1.25 times the bit rate of a lossy source (Opus at least matches the usual lossy codecs at the same rate), FLAC for a lossless one. The dynamic script keeps everything in between as uncompressed WAV. `-oc opus|flac` forces the codec and `-ob <kb/s>` the Opus bit rate.
 
 ### `video_subs_track_sync_scenes_dynamic_speed`
 

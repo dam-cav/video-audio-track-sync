@@ -78,9 +78,10 @@ House rules. They override any default behaviour of the agent.
 - The dynamic audio script drives rubberband through `--timemap`: a text file with one
   `source_sample target_sample` pair per line, in samples at the source audio rate, both
   columns strictly increasing. The subtitle script uses the same pairs in milliseconds.
-- libopus only accepts 48/24/16/12/8 kHz and a limited set of channel layouts: that is why
-  44.1 kHz audio is resampled to 48 kHz or converted to WAV, and why the fixed-speed filter
-  chain forces `aformat=channel_layouts=7.1|5.1|stereo`.
+- Audio goes through one lossy encoding only, at the end, chosen by `output_audio_format` from
+  the source (Opus at 1.25x its bit rate, FLAC if lossless); intermediate files are 32-bit float
+  WAV. libopus only accepts 48/24/16/12/8 kHz and a limited set of channel layouts: hence the
+  `-ar 48000` and the `aformat` at the end of the filter chain when encoding Opus.
 - rubberband stretches each channel on its own by default, which makes the channels of a
   (near-mono) stereo track drift apart: the CLI gets `--centre-focus`, the ffmpeg filter
   `channels=together`.
