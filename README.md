@@ -51,6 +51,8 @@ video_audio_track_sync_scenes_dynamic_speed -sp source.mkv -tp target.mkv
 
 `-scb` / `-tcb` trim black borders from the source / target frames before comparing them (needs ImageMagick).
 
+Target scenes that the source lacks, including a target that starts before the source, are silent by default; `-ms target` fills them with the audio of the target instead.
+
 ### `video_subs_track_sync_scenes_dynamic_speed`
 
 Same matching as `video_audio_track_sync_scenes_dynamic_speed`, but it retimes a subtitle file instead of the audio. The output is always SubRip: `<subtitle path>.srt`.

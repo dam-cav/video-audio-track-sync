@@ -215,6 +215,40 @@ def split_missing_scenes(timecodes):
     return timecodes, missing
 
 
+def missing_scenes_command(
+    ffmpeg, stretched_path, target_path, missing, hz, fill, output_path
+):
+    """Command that silences the missing scenes of the stretched audio or, with
+    fill="target", replaces them with the audio of the target.
+
+    missing holds (start, end) spans in samples at hz; short fades at their edges
+    avoid clicks. amix converts the target to the rate and channels of the
+    stretched audio, its first input.
+    """
+    fade = 0.05
+    inside = "0"
+    for start, end in missing:
+        span = f"clip(min(t-{start / hz:.6f},{end / hz:.6f}-t)/{fade}+0.5,0,1)"
+        inside = f"max({inside},{span})"
+    chunks = "asetnsamples=n=256"
+    graph = f"[0:a]{chunks},volume='1-{inside}':eval=frame"
+    inputs = ["-i", stretched_path]
+    if fill == "target":
+        inputs += ["-i", target_path]
+        graph += (
+            f"[s];[1:a:0]{chunks},volume='{inside}':eval=frame[t];"
+            "[s][t]amix=inputs=2:duration=first:normalize=0"
+        )
+    if output_path.endswith(".opus"):
+        codec_args = ["-c:a", "libopus", "-b:a", "320000"]
+    else:
+        codec_args = ["-rf64", "auto"]
+    return [
+        ffmpeg, "-y", *inputs, "-filter_complex", graph, "-vn", *codec_args,
+        output_path,
+    ]  # fmt: skip
+
+
 def write_timemap(path, timecodes):
     """Write the source/target sample pairs in the format of rubberband --timemap."""
     with open(path, "w") as out_file:
@@ -269,6 +303,15 @@ def main():
     )
 
     parser.add_argument(
+        "-ms",
+        "--missing-scenes",
+        help="what to put in the target scenes the source lacks: silence, "
+        "or the audio of the target",
+        choices=["silence", "target"],
+        default="silence",
+    )
+
+    parser.add_argument(
         "-ff",
         "--ffmpeg",
         help="ffmpeg binary path; ffprobe is taken from the same folder",
@@ -296,6 +339,7 @@ def main():
     target_cut_borders = ARGS.target_cut_borders
     mogrify = mogrify_command(ARGS.imagemagick)
     frame_diff_percentage = ARGS.frame_diff_percentage
+    missing_scenes_fill = ARGS.missing_scenes
 
     # Check if source_path and target_path are valid video files
     if not os.path.isfile(source_path):
@@ -520,7 +564,10 @@ def main():
     )
     timecodes.append([source_end - 1, new_end - 1])
 
-    timecodes, _ = split_missing_scenes(timecodes)
+    timecodes, missing_scenes = split_missing_scenes(timecodes)
+    if pad_samples:
+        # the target starts before the source: its first samples are missing too
+        missing_scenes.insert(0, (0, pad_samples))
 
     write_timemap(timemap_path, timecodes)
 
@@ -542,16 +589,45 @@ def main():
         source_duration + pad_samples / source_audio_hz
     )
 
+    output_path = f"{os.path.splitext(target_path)[0]}.{source_audio_ext}"
+    # with missing scenes the stretched audio is an intermediate step
+    stretched_path = (
+        f"{os.path.splitext(target_path)[0]}.stretched.wav"
+        if missing_scenes
+        else output_path
+    )
     stretch_command = rubberband_command(
         rubberband_script,
         timemap_path,
         timing_difference_from_matching_start,
         f"{source_path}.{source_audio_ext}",
-        f"{os.path.splitext(target_path)[0]}.{source_audio_ext}",
+        stretched_path,
     )
     print("--------------------------")
     print(command_line(stretch_command))
     print("--------------------------")
+
+    fill_command = None
+    if missing_scenes:
+        print(
+            f"Target scenes missing from the source, filled with {missing_scenes_fill}:"
+        )
+        for start, end in missing_scenes:
+            start_time = format_time(start / source_audio_hz)
+            end_time = format_time(end / source_audio_hz)
+            print(f"  {start_time} --> {end_time}")
+        fill_command = missing_scenes_command(
+            ffmpeg_script,
+            stretched_path,
+            target_path,
+            missing_scenes,
+            source_audio_hz,
+            missing_scenes_fill,
+            output_path,
+        )
+        print("--------------------------")
+        print(command_line(fill_command))
+        print("--------------------------")
 
     # Run commands
     subprocess.run(ffmpeg_get_audio_command, check=True, stdin=subprocess.DEVNULL)
@@ -560,11 +636,14 @@ def main():
     subprocess.run(stretch_command, check=True, stdin=subprocess.DEVNULL)
     print("--------------------------")
 
+    if fill_command:
+        subprocess.run(fill_command, check=True, stdin=subprocess.DEVNULL)
+        os.remove(stretched_path)
+        print("--------------------------")
+
     # Open folder with results
     open_folder(os.path.dirname(target_path))
-    print(
-        f"The output file name is {os.path.splitext(target_path)[0]}.{source_audio_ext}"
-    )
+    print(f"The output file name is {output_path}")
 
     # Clean frame directories?
     clean_frame_dir = input("Do you want to clean frame directories? [Y/N]: ")
