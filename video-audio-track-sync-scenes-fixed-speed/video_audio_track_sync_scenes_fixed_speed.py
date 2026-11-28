@@ -13,11 +13,15 @@ from common.utils import (
     command_line,
     delete_frame_cache_files,
     ffprobe_path,
+    get_audio_bitrate,
+    get_audio_channels,
+    get_audio_ext,
     get_audio_hz,
     get_duration,
     get_fps,
     get_tbn,
     open_folder,
+    output_audio_format,
     run_cli,
 )
 
@@ -106,14 +110,8 @@ def capture_frame_info(
 
 
 def stretch_filter(speed):
-    """ffmpeg filter that changes the audio speed, keeping stereo channels together.
-
-    libopus rejects layouts like 5.1(side), hence the aformat.
-    """
-    return (
-        f"rubberband=tempo={speed}:channels=together,"
-        "aformat=channel_layouts=7.1|5.1|stereo"
-    )
+    """ffmpeg filter that changes the audio speed, keeping stereo channels together."""
+    return f"rubberband=tempo={speed}:channels=together"
 
 
 def main():
@@ -140,6 +138,19 @@ def main():
         help="difference between frames to start a new scene",
         type=int,
         default=30,
+    )
+
+    parser.add_argument(
+        "-oc",
+        "--output-codec",
+        help="codec of the result; default: FLAC for a lossless source, else Opus",
+        choices=["opus", "flac"],
+    )
+    parser.add_argument(
+        "-ob",
+        "--output-kbps",
+        help="Opus bit rate of the result in kb/s; default: 1.25 times the source",
+        type=int,
     )
 
     parser.add_argument(
@@ -184,7 +195,15 @@ def main():
     source_fps = get_fps(source_path, ffprobe)
     source_tbn = get_tbn(source_path, ffprobe)
     source_pos_per_frame = source_tbn / source_fps
-    source_audio_hz = get_audio_hz(source_path, ffprobe)
+    output_extension, output_codec_args, output_end_filter = output_audio_format(
+        get_audio_ext(source_path, ffprobe),
+        get_audio_bitrate(source_path, ffprobe),
+        get_audio_channels(source_path, ffprobe),
+        get_audio_hz(source_path, ffprobe),
+        ARGS.output_codec,
+        ARGS.output_kbps,
+    )
+    end_filter = f",{output_end_filter}" if output_end_filter else ""
 
     # Get FPS and TBN for the target video
     target_fps = get_fps(target_path, ffprobe)
@@ -298,26 +317,22 @@ def main():
         end="\n\n",
     )
 
-    output_audio_ext = "opus"
-
-    output_hz = 48000 if source_audio_hz == 44100 else source_audio_hz
-    output_path = f"{os.path.splitext(target_path)[0]}_synced.{output_audio_ext}"
+    output_path = f"{os.path.splitext(target_path)[0]}_synced.{output_extension}"
     if start_delta > 0:
         ffmpeg_command = [
             ffmpeg_script, "-i", source_path,
             "-filter_complex",
             f"[0:a]{stretch_filter(speed_delta)}[a1]; "
-            + f"[a1]adelay={start_delta}|{start_delta}[aout]",
-            "-map", "[aout]",
-            "-ar", str(output_hz), "-c:a", "libopus", output_path,
+            + f"[a1]adelay={start_delta}|{start_delta}{end_filter}[aout]",
+            "-map", "[aout]", *output_codec_args, output_path,
         ]  # fmt: skip
     else:
         ffmpeg_command = [
             ffmpeg_script, "-i", source_path,
             "-filter_complex",
-            f"[0:a]{stretch_filter(speed_delta)}[a1]",
+            f"[0:a]{stretch_filter(speed_delta)}{end_filter}[a1]",
             "-map", "[a1]", "-ss", f"{abs(start_delta)}ms",
-            "-ar", str(output_hz), "-c:a", "libopus", output_path,
+            *output_codec_args, output_path,
         ]  # fmt: skip
 
     print(command_line(ffmpeg_command), end="\n\n")
