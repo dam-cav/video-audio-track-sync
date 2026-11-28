@@ -297,6 +297,29 @@ def measure_offset(source, target, rate, missing=(), window=8, max_lag=1.5):
     return float(median) if high - low <= 0.1 else None
 
 
+# offsets below this (s) are measuring noise and cannot be heard
+OFFSET_WARNING_S = 0.08
+
+
+def ask_audio_reference(offset):
+    """Ask whether the source or the target audio is in sync with its picture,
+    given how many seconds the source audio is late compared to the target's."""
+    side = "later" if offset > 0 else "earlier"
+    move = "earlier" if offset > 0 else "later"
+    ms = abs(offset) * 1000
+    print(
+        f"WARNING: the source audio is {ms:.0f} ms {side} than the target audio.\n"
+        "One of the two is off its own picture: check the target video with its\n"
+        "own audio (lips, door slams, music on cuts).\n"
+        f"  [t] the target is right: move the source audio {ms:.0f} ms {move}\n"
+        "  [s] the source is right: leave it where the pictures put it"
+    )
+    while True:
+        answer = input("Which one is right? [t/s]: ").strip().lower()
+        if answer in ("t", "s"):
+            return "target" if answer == "t" else "source"
+
+
 def finish_command(
     ffmpeg, stretched_path, target_path, output_path, hz, length,
     offset=0, missing=(), fill="silence", gain_db=0,
@@ -402,11 +425,11 @@ def main():
         default="silence",
     )
     parser.add_argument(
-        "-ko",
-        "--keep-offset",
-        help="do not move the result by the offset measured between the "
-        "stretched audio and the audio of the target",
-        action="store_true",
+        "-ar",
+        "--audio-reference",
+        help="which audio is in sync with its own picture when the stretched "
+        "audio and the audio of the target are offset; asked if not given",
+        choices=["source", "target"],
     )
 
     parser.add_argument(
@@ -451,7 +474,7 @@ def main():
     mogrify = mogrify_command(ARGS.imagemagick)
     frame_diff_percentage = ARGS.frame_diff_percentage
     missing_scenes_fill = ARGS.missing_scenes
-    keep_offset = ARGS.keep_offset
+    audio_reference = ARGS.audio_reference
 
     # Check if source_path and target_path are valid video files
     if not os.path.isfile(source_path):
@@ -722,9 +745,9 @@ def main():
     print("--------------------------")
 
     offset = 0
-    if not keep_offset:
-        # the picture pairs leave out an offset of the audio inside the source
-        # file itself: measure it against the audio of the target
+    if audio_reference != "source":
+        # the picture pairs cannot see a file whose audio is off its own picture:
+        # compare the two audios, the user tells which file is the right one
         print("Measuring the offset against the audio of the target...")
         source_sync, target_sync = (
             np.frombuffer(
@@ -749,9 +772,14 @@ def main():
         )
         if measured is None:
             print("No clear offset found: the audio stays where the pictures put it.")
+        elif abs(measured) < OFFSET_WARNING_S:
+            print(f"Offset {measured * 1000:+.0f} ms: too small to matter.")
         else:
-            offset = measured
-            print(f"The source audio is {offset * 1000:+.0f} ms late: moving it.")
+            if audio_reference is None:
+                audio_reference = ask_audio_reference(measured)
+            if audio_reference == "target":
+                offset = measured
+                print(f"Moving the source audio by {-offset * 1000:+.0f} ms.")
 
     # the target parts that the moved audio does not reach are missing too
     shift = round(offset * source_audio_hz)

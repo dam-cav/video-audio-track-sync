@@ -780,3 +780,36 @@ def test_sync_command_moves_the_audio_by_the_start_delta(tmp_path, start_delta):
     samples = np.frombuffer(raw, np.float32)
     beep = np.argmax(np.abs(samples) > 0.1) / 48000
     assert beep == pytest.approx(1 + start_delta / 1000, abs=0.02)
+
+
+def answers(monkeypatch, *replies):
+    replies = iter(replies)
+    monkeypatch.setattr("builtins.input", lambda prompt: next(replies))
+
+
+@pytest.mark.parametrize(("reply", "reference"), [("t", "target"), ("S", "source")])
+def test_ask_audio_reference_returns_the_chosen_side(monkeypatch, reply, reference):
+    answers(monkeypatch, reply)
+
+    assert audio.ask_audio_reference(0.5) == reference
+
+
+def test_ask_audio_reference_asks_again_until_answered(monkeypatch):
+    answers(monkeypatch, "", "y", "t")
+
+    assert audio.ask_audio_reference(0.5) == "target"
+
+
+@pytest.mark.parametrize(
+    ("offset", "said"),
+    [
+        (0.5, "500 ms later than the target audio"),
+        (-0.25, "250 ms earlier than the target audio"),
+    ],
+)
+def test_ask_audio_reference_tells_the_offset(monkeypatch, capsys, offset, said):
+    answers(monkeypatch, "s")
+
+    audio.ask_audio_reference(offset)
+
+    assert said in capsys.readouterr().out
