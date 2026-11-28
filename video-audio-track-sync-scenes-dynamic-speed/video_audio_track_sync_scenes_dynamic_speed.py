@@ -191,6 +191,22 @@ def write_timemap(path, timecodes):
         out_file.writelines(f"{pair[0]} {pair[1]}\n" for pair in timecodes)
 
 
+def rubberband_command(rubberband, timemap_path, ratio, input_path, output_path):
+    """Command that stretches the audio following the timemap.
+
+    By default rubberband stretches each channel on its own, so the two channels
+    of a stereo track drift apart in phase; --centre-focus keeps them together.
+    """
+    return [
+        rubberband,
+        "--centre-focus",
+        "--timemap", timemap_path,
+        "-t", str(ratio),
+        input_path,
+        output_path,
+    ]  # fmt: skip
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Fit the source audio to the target video scene by scene, following speed changes and missing scenes."
@@ -524,22 +540,22 @@ def main():
         source_duration + pad_samples / source_audio_hz
     )
 
-    rubberband_command = [
+    stretch_command = rubberband_command(
         rubberband_script,
-        "--timemap", timemap_path,
-        "-t", str(timing_difference_from_matching_start),
+        timemap_path,
+        timing_difference_from_matching_start,
         f"{source_path}.{source_audio_ext}",
         f"{os.path.splitext(target_path)[0]}.{source_audio_ext}",
-    ]  # fmt: skip
+    )
     print("--------------------------")
-    print(command_line(rubberband_command))
+    print(command_line(stretch_command))
     print("--------------------------")
 
     # Run commands
     subprocess.run(ffmpeg_get_audio_command, check=True, stdin=subprocess.DEVNULL)
     print("--------------------------")
 
-    subprocess.run(rubberband_command, check=True, stdin=subprocess.DEVNULL)
+    subprocess.run(stretch_command, check=True, stdin=subprocess.DEVNULL)
     print("--------------------------")
 
     # Open folder with results

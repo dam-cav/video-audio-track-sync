@@ -377,3 +377,54 @@ def test_audio_samples_count_from_the_start_of_the_audio_track(tmp_path):
     assert scene["pts_time"] == 1.0
     # 1 s into the video is 0.5 s into the audio track
     assert scene["audio_sample"] == 24000
+
+
+def near_mono_stereo(path):
+    """20 s of stereo where the right channel is the left one plus faint noise."""
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error",
+            "-f", "lavfi", "-i", "sine=f=220:d=20,volume=0.3",
+            "-f", "lavfi", "-i", "anoisesrc=d=20:c=pink:a=0.05:r=48000:s=1",
+            "-f", "lavfi", "-i", "anoisesrc=d=20:c=white:a=0.003:r=48000:s=2",
+            "-filter_complex",
+            (
+                "[0:a][1:a]amix=inputs=2,asplit[l][m];"
+                "[m][2:a]amix=inputs=2:normalize=0[r];"
+                "[l][r]join=inputs=2:channel_layout=stereo"
+            ),
+            "-ar", "48000", str(path),
+        ],
+        check=True,
+    )  # fmt: skip
+
+
+def channel_correlation(path):
+    import numpy as np
+
+    raw = subprocess.check_output(
+        ["ffmpeg", "-loglevel", "error", "-i", str(path), "-f", "f32le", "-"]
+    )
+    samples = np.frombuffer(raw, np.float32).reshape(-1, 2)
+    return np.corrcoef(samples[:, 0], samples[:, 1])[0, 1]
+
+
+def test_rubberband_command_keeps_stereo_channels_together(tmp_path):
+    if not shutil.which("ffmpeg") or not shutil.which("rubberband"):
+        pytest.skip("ffmpeg/rubberband not installed")
+    source = tmp_path / "source.wav"
+    output = tmp_path / "output.wav"
+    timemap = tmp_path / "timemap.txt"
+    near_mono_stereo(source)
+    audio.write_timemap(
+        timemap, [[0, 0], [240000, 200000], [480000, 520000], [959999, 959999]]
+    )
+
+    command = audio.rubberband_command(
+        "rubberband", str(timemap), 1, str(source), str(output)
+    )
+    subprocess.run(command, check=True, capture_output=True)
+
+    # stretching each channel on its own drops this to about 0.86
+    assert channel_correlation(source) > 0.99
+    assert channel_correlation(output) > 0.97
