@@ -51,6 +51,8 @@ video_audio_track_sync_scenes_dynamic_speed -sp source.mkv -tp target.mkv
 
 `-scb` / `-tcb` trim black borders from the source / target frames before comparing them (needs ImageMagick).
 
+`-ih` picks how frames are compared (`average8` by default). `dhash16` finds more matching frames and copes better with changes in brightness, contrast or black borders between the two versions.
+
 Target scenes that the source lacks, including a target that starts before the source, are silent by default; `-ms target` fills them with the audio of the target instead, brought to the loudness of the source audio.
 
 Some files have their audio a little late or early compared to their own picture, which the frame pairs cannot see. The script compares the retimed audio with the audio of the target, as dubs share music and effects. That tells how far apart the two audios are, not which file is off: when they differ by more than 80 ms, it asks whether the target (move the source audio to match it) or the source (leave it where the pairs put it) is right. `-ar target|source` answers in advance; `source` skips the comparison.
@@ -63,7 +65,7 @@ Both audio scripts encode the result once, at the end, so that it is not worse t
 
 ### `video_subs_track_sync_scenes_dynamic_speed`
 
-Same matching as `video_audio_track_sync_scenes_dynamic_speed`, but it retimes a subtitle file instead of the audio. The output is always SubRip: `<subtitle path>.srt`.
+Same matching as `video_audio_track_sync_scenes_dynamic_speed` (`-ih` included), but it retimes a subtitle file instead of the audio. The output is always SubRip: `<subtitle path>.srt`.
 
 ```
 video_subs_track_sync_scenes_dynamic_speed -sp source.mkv -tp target.mkv -ssp source.ass

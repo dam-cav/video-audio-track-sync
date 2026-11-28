@@ -4,6 +4,25 @@ import statistics
 # how far (s) the time shift of a pair may move from its neighbour's
 STRAY_PAIR_TOLERANCE_S = 0.2
 
+# --image-hash choices: imagehash function and hash size (bits per side)
+IMAGE_HASHES = {
+    "average8": ("average_hash", 8),
+    "average16": ("average_hash", 16),
+    "phash8": ("phash", 8),
+    "phash16": ("phash", 16),
+    "dhash8": ("dhash", 8),
+    "dhash16": ("dhash", 16),
+}
+
+
+def image_hash(image, name):
+    """Hash of a PIL image with one of IMAGE_HASHES."""
+    # imported here: common stays importable without third-party packages
+    import imagehash
+
+    function, size = IMAGE_HASHES[name]
+    return getattr(imagehash, function)(image, size)
+
 
 def find_twin_frames(
     main_frame_infos, brothers_frame_infos, reverse_main_and_twin=False

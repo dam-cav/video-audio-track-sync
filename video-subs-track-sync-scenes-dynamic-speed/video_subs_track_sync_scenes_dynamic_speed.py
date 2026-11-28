@@ -9,17 +9,18 @@ import subprocess
 import sys
 import webbrowser
 
-import imagehash
 import pysubs2
 from PIL import Image
 
 # Lets "python script.py" find the common package; PyInstaller bundles it anyway.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 from common.twins import (
+    IMAGE_HASHES,
     add_manual_twins,
     describe_frame_infos,
     drop_stray_pairs,
     find_twin_frames,
+    image_hash,
 )
 from common.utils import (
     delete_frame_cache_files,
@@ -42,6 +43,7 @@ def capture_frame_info(
     video_fps,
     video_pos_per_frame,
     ffmpeg_script,
+    hash_name="average8",
 ):
     print("Getting video new scene frame information via ffmpeg...")
     subprocess.run(
@@ -73,7 +75,7 @@ def capture_frame_info(
                     img = Image.open(
                         f"{output_folder}/img{scene_frame_index + 1:05d}.jpg"
                     )
-                    hash = imagehash.average_hash(img)
+                    hash = image_hash(img, hash_name)
                 except FileNotFoundError:
                     pass
 
@@ -162,6 +164,14 @@ def main():
         type=int,
         default=30,
     )
+    parser.add_argument(
+        "-ih",
+        "--image-hash",
+        help="how frames are compared; dhash16 matches more frames and copes "
+        "better with brightness changes and black borders",
+        choices=list(IMAGE_HASHES),
+        default="average8",
+    )
 
     parser.add_argument(
         "-ff",
@@ -232,6 +242,7 @@ def main():
         video_fps=source_fps,
         video_pos_per_frame=source_pos_per_frame,
         ffmpeg_script=ffmpeg_script,
+        hash_name=ARGS.image_hash,
     )
     open_folder(target_frames_folder)
     target_frame_info = capture_frame_info(
@@ -242,6 +253,7 @@ def main():
         video_fps=target_fps,
         video_pos_per_frame=target_pos_per_frame,
         ffmpeg_script=ffmpeg_script,
+        hash_name=ARGS.image_hash,
     )
 
     print()

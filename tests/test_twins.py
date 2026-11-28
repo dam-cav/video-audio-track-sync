@@ -1,9 +1,13 @@
 import imagehash
+import pytest
+from PIL import Image
 
 from common.twins import (
+    IMAGE_HASHES,
     add_manual_twins,
     drop_stray_pairs,
     find_twin_frames,
+    image_hash,
     longest_ordered_pairs,
 )
 
@@ -159,3 +163,21 @@ def test_drop_stray_pairs_keeps_the_first_and_last_pairs():
 
 def test_drop_stray_pairs_needs_three_pairs():
     assert stray([5, 30], [0, 10]) == [0, 1]
+
+
+@pytest.mark.parametrize("name", list(IMAGE_HASHES))
+def test_image_hash_has_the_chosen_size(name):
+    image = Image.linear_gradient("L").resize((64, 48))
+    size = IMAGE_HASHES[name][1]
+
+    assert image_hash(image, name).hash.size == size * size
+
+
+def test_image_hash_tells_apart_different_images():
+    # dark to light left to right: dhash only compares neighbours on a row
+    gradient = Image.linear_gradient("L").transpose(Image.Transpose.ROTATE_90)
+    flipped = gradient.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+
+    for name in IMAGE_HASHES:
+        assert image_hash(gradient, name) - image_hash(flipped, name) > 0
+        assert image_hash(gradient, name) - image_hash(gradient.copy(), name) == 0
