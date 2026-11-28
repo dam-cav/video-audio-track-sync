@@ -53,6 +53,8 @@ video_audio_track_sync_scenes_dynamic_speed -sp source.mkv -tp target.mkv
 
 Target scenes that the source lacks, including a target that starts before the source, are silent by default; `-ms target` fills them with the audio of the target instead, brought to the loudness of the source audio.
 
+Some sources have their audio a little late or early compared to their own picture, which the frame pairs cannot see. The script measures that offset by comparing the retimed audio with the audio of the target, as dubs share music and effects, and moves the result by it when the match is clear; `-ko` keeps the audio where the pairs put it.
+
 ### `video_subs_track_sync_scenes_dynamic_speed`
 
 Same matching as `video_audio_track_sync_scenes_dynamic_speed`, but it retimes a subtitle file instead of the audio. The output is always SubRip: `<subtitle path>.srt`.

@@ -470,7 +470,7 @@ def test_split_missing_scenes_without_room_for_a_pair_marks_the_whole_segment():
 
 
 def fill_missing_scenes(tmp_path, fill, gain_db=0):
-    """Run missing_scenes_command on 6 s of mono 440 Hz at 44.1 kHz, with 2-4 s
+    """Run finish_command on 6 s of mono 440 Hz at 44.1 kHz, with 2-4 s
     missing, against a stereo 48 kHz target at 1000 Hz. Returns the output samples
     and the probed output file."""
     import numpy as np
@@ -497,9 +497,9 @@ def fill_missing_scenes(tmp_path, fill, gain_db=0):
         check=True,
     )  # fmt: skip
 
-    command = audio.missing_scenes_command(
-        "ffmpeg", str(stretched), str(target), [(88200, 176400)], 44100, fill,
-        str(output), gain_db,
+    command = audio.finish_command(
+        "ffmpeg", str(stretched), str(target), str(output), 44100, 6 * 44100,
+        missing=[(88200, 176400)], fill=fill, gain_db=gain_db,
     )  # fmt: skip
     subprocess.run(command, check=True, capture_output=True)
 
@@ -526,7 +526,7 @@ def rms(samples):
     return float(np.sqrt(np.mean(samples**2)))
 
 
-def test_missing_scenes_command_silences_the_missing_scenes(tmp_path):
+def test_finish_command_silences_the_missing_scenes(tmp_path):
     samples, output = fill_missing_scenes(tmp_path, "silence")
 
     assert get_duration(output) == pytest.approx(6, abs=0.05)
@@ -535,7 +535,7 @@ def test_missing_scenes_command_silences_the_missing_scenes(tmp_path):
     assert rms(window(samples, 4.1, 5.5)) == pytest.approx(0.125 / 2**0.5, rel=0.05)
 
 
-def test_missing_scenes_command_fills_the_missing_scenes_with_the_target(tmp_path):
+def test_finish_command_fills_the_missing_scenes_with_the_target(tmp_path):
     samples, output = fill_missing_scenes(tmp_path, "target")
 
     # the target is converted to the rate and channels of the stretched audio
@@ -547,7 +547,7 @@ def test_missing_scenes_command_fills_the_missing_scenes_with_the_target(tmp_pat
     assert rms(window(samples, 2.1, 3.9)) == pytest.approx(0.125 / 2**0.5, rel=0.05)
 
 
-def test_missing_scenes_command_applies_the_gain_to_the_target(tmp_path):
+def test_finish_command_applies_the_gain_to_the_target(tmp_path):
     samples, _ = fill_missing_scenes(tmp_path, "target", gain_db=-6.02)
 
     assert rms(window(samples, 2.1, 3.9)) == pytest.approx(0.125 / 8**0.5, rel=0.05)
@@ -595,4 +595,77 @@ def test_loudness_command_ignores_the_missing_scenes(tmp_path):
 
     assert loudness(mixed, [(192000, 384000)]) == pytest.approx(
         loudness(quiet, []), abs=0.5
+    )
+
+
+@pytest.mark.parametrize("offset", [0.25, -0.25])
+def test_finish_command_moves_the_audio_by_the_offset(tmp_path, offset):
+    import numpy as np
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    stretched = tmp_path / "stretched.wav"
+    output = tmp_path / "output.wav"
+    # a beep at 2 s in 4 s
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi",
+            "-i", "sine=f=1000:d=4:r=48000,volume='between(t,2,2.1)':eval=frame",
+            str(stretched),
+        ],
+        check=True,
+    )  # fmt: skip
+
+    command = audio.finish_command(
+        "ffmpeg", str(stretched), "", str(output), 48000, 4 * 48000, offset=offset
+    )
+    subprocess.run(command, check=True, capture_output=True)
+
+    raw = subprocess.check_output(
+        ["ffmpeg", "-loglevel", "error", "-i", str(output), "-f", "f32le", "-"]
+    )
+    samples = np.frombuffer(raw, np.float32)
+    assert len(samples) == 4 * 48000
+    beep = np.flatnonzero(np.abs(samples) > 0.05)[0] / 48000
+    # positive: the source was late, so the beep comes earlier
+    assert beep == pytest.approx(2 - offset, abs=0.01)
+
+
+def dubbed_pair(offset, seconds=120, rate=8000):
+    """Two tracks that share effects, each with its own voices on top; the first
+    one has the effects offset seconds late."""
+    import numpy as np
+
+    rng = np.random.default_rng(1)
+    effects = rng.normal(0, 0.1, seconds * rate)
+    late = np.roll(effects, round(offset * rate))
+    voices = rng.normal(0, 0.3, (2, seconds * rate))
+    return late + voices[0], effects + voices[1]
+
+
+@pytest.mark.parametrize("offset", [0.5, -0.3, 0])
+def test_measure_offset_finds_how_late_the_source_is(offset):
+    source, target = dubbed_pair(offset)
+
+    assert audio.measure_offset(source, target, 8000) == pytest.approx(
+        offset, abs=0.001
+    )
+
+
+def test_measure_offset_without_shared_sounds_finds_nothing():
+    import numpy as np
+
+    rng = np.random.default_rng(2)
+    source, target = rng.normal(0, 0.1, (2, 120 * 8000))
+
+    assert audio.measure_offset(source, target, 8000) is None
+
+
+def test_measure_offset_skips_the_missing_scenes():
+    source, target = dubbed_pair(0.5)
+    # the second half is a missing scene with other content in the source
+    source[60 * 8000 :] = target[60 * 8000 :]
+
+    assert audio.measure_offset(source, target, 8000, [(60, 120)]) == pytest.approx(
+        0.5, abs=0.001
     )

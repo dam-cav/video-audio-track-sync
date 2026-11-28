@@ -11,6 +11,7 @@ import webbrowser
 from pathlib import PureWindowsPath
 
 import imagehash
+import numpy as np
 from PIL import Image
 
 # Lets "python script.py" find the common package; PyInstaller bundles it anyway.
@@ -241,27 +242,92 @@ def parse_loudness(output):
     return float(re.findall(r"I:\s+(-?[\d.]+) LUFS", output)[-1])
 
 
-def missing_scenes_command(
-    ffmpeg, stretched_path, target_path, missing, hz, fill, output_path, gain_db=0
-):
-    """Command that silences the missing scenes of the stretched audio or, with
-    fill="target", replaces them with the audio of the target, gain_db louder.
+SYNC_RATE = 8000
 
-    missing holds (start, end) spans in samples at hz; short fades at their edges
-    avoid clicks. amix converts the target to the rate and channels of the
-    stretched audio, its first input.
+
+def sync_audio_command(ffmpeg, path):
+    """Command that writes the first audio track of path to stdout as mono 32-bit
+    floats at SYNC_RATE, without the low frequencies.
+
+    The two dubs share music and effects, which survive the high-pass better than
+    the voices, which differ."""
+    return [
+        ffmpeg, "-v", "error", "-i", path, "-map", "0:a:0", "-ac", "1",
+        "-ar", str(SYNC_RATE), "-af", "highpass=f=200", "-f", "f32le", "-",
+    ]  # fmt: skip
+
+
+def measure_offset(source, target, rate, missing=(), window=8, max_lag=1.5):
+    """How many seconds the source audio is late compared to the target audio.
+
+    Both arrays are on the timeline of the target. Each window of the source is
+    searched in the target within max_lag; windows touching the missing (start,
+    end) spans, in seconds, are skipped. Returns None unless at least 5 windows
+    match clearly and agree within 0.1 s.
     """
-    inside = inside_missing_scenes(missing, hz)
-    chunks = "asetnsamples=n=256"
-    graph = f"[0:a]{chunks},volume='1-{inside}':eval=frame"
-    inputs = ["-i", stretched_path]
-    if fill == "target":
-        inputs += ["-i", target_path]
-        graph += (
-            f"[s];[1:a:0]{chunks},volume={gain_db:.2f}dB,"
-            f"volume='{inside}':eval=frame[t];"
-            "[s][t]amix=inputs=2:duration=first:normalize=0"
+    win, lag = int(window * rate), int(max_lag * rate)
+    offsets = []
+    for start in range(lag, min(len(source), len(target)) - win - lag, win):
+        if any(
+            start - lag < end * rate and start + win + lag > begin * rate
+            for begin, end in missing
+        ):
+            continue
+        segment = source[start : start + win]
+        if np.sqrt(np.mean(segment**2)) < 1e-3:
+            continue
+        region = target[start - lag : start + win + lag]
+        size = len(region) + win
+        correlation = np.fft.irfft(
+            np.fft.rfft(region, size) * np.conj(np.fft.rfft(segment, size)), size
+        )[: 2 * lag + 1]
+        cumulative = np.concatenate(([0], np.cumsum(region**2)))
+        energy = cumulative[win : win + 2 * lag + 1] - cumulative[: 2 * lag + 1]
+        normalized = correlation / (np.sqrt(np.sum(segment**2) * energy) + 1e-12)
+        best = int(np.argmax(normalized))
+        # weaker peaks are chance matches between unrelated sounds
+        if normalized[best] >= 0.08:
+            offsets.append((lag - best) / rate)
+    if len(offsets) < 5:
+        return None
+    low, median, high = np.percentile(offsets, [25, 50, 75])
+    return float(median) if high - low <= 0.1 else None
+
+
+def finish_command(
+    ffmpeg, stretched_path, target_path, output_path, hz, length,
+    offset=0, missing=(), fill="silence", gain_db=0,
+):  # fmt: skip
+    """Command that writes the final audio, length samples at hz.
+
+    The stretched audio is moved earlier by offset seconds (later if negative).
+    Then its missing scenes, (start, end) spans in samples, are silenced or, with
+    fill="target", replaced with the audio of the target, gain_db louder; short
+    fades at their edges avoid clicks. amix converts the target to the rate and
+    channels of the stretched audio, its first input.
+    """
+    shift = round(offset * hz)
+    if shift > 0:
+        moved = (
+            f"atrim=start_sample={shift},asetpts=PTS-STARTPTS,apad=whole_len={length}"
         )
+    elif shift < 0:
+        moved = f"adelay=delays={-shift}S:all=1,atrim=end_sample={length}"
+    else:
+        moved = "anull"
+    graph = f"[0:a]{moved}"
+    inputs = ["-i", stretched_path]
+    if missing:
+        inside = inside_missing_scenes(missing, hz)
+        chunks = "asetnsamples=n=256"
+        graph += f",{chunks},volume='1-{inside}':eval=frame"
+        if fill == "target":
+            inputs += ["-i", target_path]
+            graph += (
+                f"[s];[1:a:0]{chunks},volume={gain_db:.2f}dB,"
+                f"volume='{inside}':eval=frame[t];"
+                "[s][t]amix=inputs=2:duration=first:normalize=0"
+            )
     if output_path.endswith(".opus"):
         codec_args = ["-c:a", "libopus", "-b:a", "320000"]
     else:
@@ -333,6 +399,13 @@ def main():
         choices=["silence", "target"],
         default="silence",
     )
+    parser.add_argument(
+        "-ko",
+        "--keep-offset",
+        help="do not move the result by the offset measured between the "
+        "stretched audio and the audio of the target",
+        action="store_true",
+    )
 
     parser.add_argument(
         "-ff",
@@ -363,6 +436,7 @@ def main():
     mogrify = mogrify_command(ARGS.imagemagick)
     frame_diff_percentage = ARGS.frame_diff_percentage
     missing_scenes_fill = ARGS.missing_scenes
+    keep_offset = ARGS.keep_offset
 
     # Check if source_path and target_path are valid video files
     if not os.path.isfile(source_path):
@@ -613,12 +687,8 @@ def main():
     )
 
     output_path = f"{os.path.splitext(target_path)[0]}.{source_audio_ext}"
-    # with missing scenes the stretched audio is an intermediate step
-    stretched_path = (
-        f"{os.path.splitext(target_path)[0]}.stretched.wav"
-        if missing_scenes
-        else output_path
-    )
+    # the stretched audio still gets moved and filled by a last ffmpeg pass
+    stretched_path = f"{os.path.splitext(target_path)[0]}.stretched.wav"
     stretch_command = rubberband_command(
         rubberband_script,
         timemap_path,
@@ -638,7 +708,6 @@ def main():
             start_time = format_time(start / source_audio_hz)
             end_time = format_time(end / source_audio_hz)
             print(f"  {start_time} --> {end_time}")
-        print("The command that fills them follows the stretch.", end="\n\n")
 
     # Run commands
     subprocess.run(ffmpeg_get_audio_command, check=True, stdin=subprocess.DEVNULL)
@@ -647,47 +716,81 @@ def main():
     subprocess.run(stretch_command, check=True, stdin=subprocess.DEVNULL)
     print("--------------------------")
 
-    if missing_scenes:
-        gain_db = 0
-        if missing_scenes_fill == "target":
-            # bring the target audio to the loudness of the stretched audio,
-            # both measured where they cover the same scenes
-            loudness = [
-                parse_loudness(
-                    subprocess.run(
-                        loudness_command(
-                            ffmpeg_script, path, missing_scenes, source_audio_hz
-                        ),
-                        check=True,
-                        capture_output=True,
-                        text=True,
-                        stdin=subprocess.DEVNULL,
-                    ).stderr
-                )
-                for path in (stretched_path, target_path)
-            ]
-            if min(loudness) > -70:
-                gain_db = loudness[0] - loudness[1]
-            print(
-                f"Loudness outside the missing scenes: source {loudness[0]} LUFS, "
-                f"target {loudness[1]} LUFS; target gain {gain_db:+.1f} dB"
-            )
-        fill_command = missing_scenes_command(
-            ffmpeg_script,
-            stretched_path,
-            target_path,
-            missing_scenes,
-            source_audio_hz,
-            missing_scenes_fill,
-            output_path,
-            gain_db,
+    offset = 0
+    if not keep_offset:
+        # the picture pairs leave out an offset of the audio inside the source
+        # file itself: measure it against the audio of the target
+        print("Measuring the offset against the audio of the target...")
+        source_sync, target_sync = (
+            np.frombuffer(
+                subprocess.run(
+                    sync_audio_command(ffmpeg_script, path),
+                    check=True,
+                    capture_output=True,
+                    stdin=subprocess.DEVNULL,
+                ).stdout,
+                np.float32,
+            ).astype(np.float64)
+            for path in (stretched_path, target_path)
         )
-        print("--------------------------")
-        print(command_line(fill_command))
-        print("--------------------------")
-        subprocess.run(fill_command, check=True, stdin=subprocess.DEVNULL)
-        os.remove(stretched_path)
-        print("--------------------------")
+        measured = measure_offset(
+            source_sync,
+            target_sync,
+            SYNC_RATE,
+            [
+                (start / source_audio_hz, end / source_audio_hz)
+                for start, end in missing_scenes
+            ],
+        )
+        if measured is None:
+            print("No clear offset found: the audio stays where the pictures put it.")
+        else:
+            offset = measured
+            print(f"The source audio is {offset * 1000:+.0f} ms late: moving it.")
+
+    gain_db = 0
+    if missing_scenes and missing_scenes_fill == "target":
+        # bring the target audio to the loudness of the stretched audio,
+        # both measured where they cover the same scenes
+        loudness = [
+            parse_loudness(
+                subprocess.run(
+                    loudness_command(
+                        ffmpeg_script, path, missing_scenes, source_audio_hz
+                    ),
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    stdin=subprocess.DEVNULL,
+                ).stderr
+            )
+            for path in (stretched_path, target_path)
+        ]
+        if min(loudness) > -70:
+            gain_db = loudness[0] - loudness[1]
+        print(
+            f"Loudness outside the missing scenes: source {loudness[0]} LUFS, "
+            f"target {loudness[1]} LUFS; target gain {gain_db:+.1f} dB"
+        )
+
+    final_command = finish_command(
+        ffmpeg_script,
+        stretched_path,
+        target_path,
+        output_path,
+        source_audio_hz,
+        round(target_duration * source_audio_hz),
+        offset=offset,
+        missing=missing_scenes,
+        fill=missing_scenes_fill,
+        gain_db=gain_db,
+    )
+    print("--------------------------")
+    print(command_line(final_command))
+    print("--------------------------")
+    subprocess.run(final_command, check=True, stdin=subprocess.DEVNULL)
+    os.remove(stretched_path)
+    print("--------------------------")
 
     # Open folder with results
     open_folder(os.path.dirname(target_path))
