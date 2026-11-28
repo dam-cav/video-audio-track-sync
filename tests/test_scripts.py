@@ -669,3 +669,90 @@ def test_measure_offset_skips_the_missing_scenes():
     assert audio.measure_offset(source, target, 8000, [(60, 120)]) == pytest.approx(
         0.5, abs=0.001
     )
+
+
+def test_stretched_length_keeps_the_speed_of_the_last_pairs():
+    assert audio.stretched_length([[0, 0], [100, 200], [300, 400]], 1000) == 1100
+    assert audio.stretched_length([[0, 0], [100, 150]], 200) == 300
+
+
+@pytest.mark.parametrize("length_s", [3, 5])
+def test_finish_command_pads_or_cuts_to_the_length(tmp_path, length_s):
+    import numpy as np
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    stretched = tmp_path / "stretched.wav"
+    output = tmp_path / "output.wav"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error",
+            "-f", "lavfi", "-i", "sine=f=440:d=4:r=48000", str(stretched),
+        ],
+        check=True,
+    )  # fmt: skip
+
+    command = audio.finish_command(
+        "ffmpeg", str(stretched), "", str(output), 48000, length_s * 48000
+    )
+    subprocess.run(command, check=True, capture_output=True)
+
+    raw = subprocess.check_output(
+        ["ffmpeg", "-loglevel", "error", "-i", str(output), "-f", "f32le", "-"]
+    )
+    samples = np.frombuffer(raw, np.float32)
+    assert len(samples) == length_s * 48000
+    if length_s > 4:
+        assert rms(samples[4 * 48000 :]) == 0
+
+
+def test_rubberband_keeps_the_last_speed_without_an_end_pair(tmp_path):
+    import numpy as np
+
+    if not shutil.which("ffmpeg") or not shutil.which("rubberband"):
+        pytest.skip("ffmpeg/rubberband not installed")
+    source = tmp_path / "source.wav"
+    output = tmp_path / "output.wav"
+    timemap = tmp_path / "timemap.txt"
+    # a beep every second for 20 s
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi",
+            "-i", "sine=f=1000:d=20:r=48000,volume='lt(mod(t,1),0.05)':eval=frame",
+            str(source),
+        ],
+        check=True,
+    )  # fmt: skip
+    pairs = [[0, 0], [480000, 528000]]  # 1.1x
+    audio.write_timemap(timemap, pairs)
+    # the container duration may claim a little more than the audio holds
+    length = audio.stretched_length(pairs, 960000 + 1400)
+
+    command = audio.rubberband_command(
+        "rubberband", str(timemap), length / (960000 + 1400), str(source), str(output)
+    )
+    subprocess.run(command, check=True, capture_output=True)
+
+    raw = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-i",
+            str(output),
+            "-ac",
+            "1",
+            "-f",
+            "f32le",
+            "-",
+        ]
+    )
+    envelope = np.convolve(
+        np.abs(np.frombuffer(raw, np.float32)), np.ones(240) / 240, "same"
+    )
+    rises = np.flatnonzero((envelope[1:] > 0.03) & (envelope[:-1] <= 0.03)) / 48000
+    # a stretched beep can cross the threshold more than once
+    onsets = [t for i, t in enumerate(rises) if i == 0 or t - rises[i - 1] > 0.5]
+    # every beep, the last ones too, at 1.1x
+    assert onsets == pytest.approx([1.1 * k for k in range(len(onsets))], abs=0.06)
+    assert len(onsets) == 20

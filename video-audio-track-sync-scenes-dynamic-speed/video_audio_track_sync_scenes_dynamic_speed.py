@@ -186,6 +186,14 @@ def add_start_timecode(timecodes):
     return [[offset + pad, 1], *shifted], pad
 
 
+def stretched_length(timecodes, source_length):
+    """Samples of the stretched audio when the speed between the last two pairs
+    goes on until the end of the source, source_length samples long."""
+    (source, target), (last_source, last_target) = timecodes[-2:]
+    speed = (last_target - target) / (last_source - source)
+    return round(last_target + (source_length - last_source) * speed)
+
+
 def split_missing_scenes(timecodes):
     """Find the target scenes that have no source counterpart.
 
@@ -300,7 +308,8 @@ def finish_command(
 ):  # fmt: skip
     """Command that writes the final audio, length samples at hz.
 
-    The stretched audio is moved earlier by offset seconds (later if negative).
+    The stretched audio is moved earlier by offset seconds (later if negative)
+    and padded with silence or cut to length.
     Then its missing scenes, (start, end) spans in samples, are silenced or, with
     fill="target", replaced with the audio of the target, gain_db louder; short
     fades at their edges avoid clicks. amix converts the target to the rate and
@@ -308,14 +317,12 @@ def finish_command(
     """
     shift = round(offset * hz)
     if shift > 0:
-        moved = (
-            f"atrim=start_sample={shift},asetpts=PTS-STARTPTS,apad=whole_len={length}"
-        )
+        moved = f"atrim=start_sample={shift},asetpts=PTS-STARTPTS,"
     elif shift < 0:
-        moved = f"adelay=delays={-shift}S:all=1,atrim=end_sample={length}"
+        moved = f"adelay=delays={-shift}S:all=1,"
     else:
-        moved = "anull"
-    graph = f"[0:a]{moved}"
+        moved = ""
+    graph = f"[0:a]{moved}apad=whole_len={length},atrim=end_sample={length}"
     inputs = ["-i", stretched_path]
     if missing:
         inside = inside_missing_scenes(missing, hz)
@@ -469,7 +476,6 @@ def main():
     source_pos_per_frame = source_tbn / source_fps
     source_audio_hz = get_audio_hz(source_path, ffprobe)
     source_audio_start = get_audio_start(source_path, ffprobe)
-    source_duration = get_duration(source_path, ffprobe)
 
     # Get FPS and TBN for the target video
     target_fps = get_fps(target_path, ffprobe)
@@ -649,18 +655,8 @@ def main():
     # Initial timecode to cut off the beginning
     timecodes, pad_samples = add_start_timecode(timecodes)
 
-    # Final timecode to keep the speed of the last safe segment until the end
-    timecodes_last_index = len(timecodes) - 1
-    last_safe_speed = (
-        timecodes[timecodes_last_index][1] - timecodes[timecodes_last_index - 1][1]
-    ) / (timecodes[timecodes_last_index][0] - timecodes[timecodes_last_index - 1][0])
-    source_end = round(source_duration * source_audio_hz) + pad_samples
-    new_end = round(
-        ((source_end - timecodes[timecodes_last_index][0]) * last_safe_speed)
-        + timecodes[timecodes_last_index][1]
-    )
-    timecodes.append([source_end - 1, new_end - 1])
-
+    # no pair for the end: rubberband keeps the speed of the last pair, see the ratio
+    end_pairs = timecodes[-2:]
     timecodes, missing_scenes = split_missing_scenes(timecodes)
     if pad_samples:
         # the target starts before the source: its first samples are missing too
@@ -680,11 +676,18 @@ def main():
     print("--------------------------")
     print(command_line(ffmpeg_get_audio_command))
     print("--------------------------")
+    subprocess.run(ffmpeg_get_audio_command, check=True, stdin=subprocess.DEVNULL)
+    print("--------------------------")
 
-    # The output must last as long as the target; the input includes the padding
-    timing_difference_from_matching_start = target_duration / (
-        source_duration + pad_samples / source_audio_hz
+    # The ratio sets the length of the output: the extracted audio, padding
+    # included, stretched at the speed of the last pair after it. The container
+    # duration can be longer than the audio, so it is measured on the audio itself.
+    source_samples = round(
+        get_duration(f"{source_path}.{source_audio_ext}", ffprobe) * source_audio_hz
     )
+    stretched_samples = stretched_length(end_pairs, source_samples)
+    target_samples = round(target_duration * source_audio_hz)
+    timing_difference_from_matching_start = stretched_samples / source_samples
 
     output_path = f"{os.path.splitext(target_path)[0]}.{source_audio_ext}"
     # the stretched audio still gets moved and filled by a last ffmpeg pass
@@ -698,19 +701,6 @@ def main():
     )
     print("--------------------------")
     print(command_line(stretch_command))
-    print("--------------------------")
-
-    if missing_scenes:
-        print(
-            f"Target scenes missing from the source, filled with {missing_scenes_fill}:"
-        )
-        for start, end in missing_scenes:
-            start_time = format_time(start / source_audio_hz)
-            end_time = format_time(end / source_audio_hz)
-            print(f"  {start_time} --> {end_time}")
-
-    # Run commands
-    subprocess.run(ffmpeg_get_audio_command, check=True, stdin=subprocess.DEVNULL)
     print("--------------------------")
 
     subprocess.run(stretch_command, check=True, stdin=subprocess.DEVNULL)
@@ -748,6 +738,22 @@ def main():
             offset = measured
             print(f"The source audio is {offset * 1000:+.0f} ms late: moving it.")
 
+    # the target parts that the moved audio does not reach are missing too
+    shift = round(offset * source_audio_hz)
+    if shift < 0:
+        missing_scenes.insert(0, (0, -shift))
+    if stretched_samples - shift < target_samples:
+        missing_scenes.append((stretched_samples - shift, target_samples))
+
+    if missing_scenes:
+        print(
+            f"Target scenes missing from the source, filled with {missing_scenes_fill}:"
+        )
+        for start, end in missing_scenes:
+            start_time = format_time(start / source_audio_hz)
+            end_time = format_time(end / source_audio_hz)
+            print(f"  {start_time} --> {end_time}")
+
     gain_db = 0
     if missing_scenes and missing_scenes_fill == "target":
         # bring the target audio to the loudness of the stretched audio,
@@ -779,7 +785,7 @@ def main():
         target_path,
         output_path,
         source_audio_hz,
-        round(target_duration * source_audio_hz),
+        target_samples,
         offset=offset,
         missing=missing_scenes,
         fill=missing_scenes_fill,
