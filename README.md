@@ -55,6 +55,8 @@ Target scenes that the source lacks, including a target that starts before the s
 
 Some sources have their audio a little late or early compared to their own picture, which the frame pairs cannot see. The script measures that offset by comparing the retimed audio with the audio of the target, as dubs share music and effects, and moves the result by it when the match is clear; `-ko` keeps the audio where the pairs put it.
 
+The fixed-speed script does not measure it: `-sm <ms>` moves its result by hand, negative for earlier (`-sm -500` for a source audio half a second late).
+
 ### Audio output
 
 Both audio scripts encode the result once, at the end, so that it is not worse than the source audio: Opus at 1.25 times the bit rate of a lossy source (Opus at least matches the usual lossy codecs at the same rate), FLAC for a lossless one. The dynamic script keeps everything in between as uncompressed WAV. `-oc opus|flac` forces the codec and `-ob <kb/s>` the Opus bit rate.

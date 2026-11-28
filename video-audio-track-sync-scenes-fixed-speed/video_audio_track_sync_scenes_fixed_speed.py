@@ -119,6 +119,28 @@ def delay_filter(ms):
     return f"adelay=delays={ms}:all=1"
 
 
+def sync_command(
+    ffmpeg, source_path, speed, start_delta, end_filter, codec_args, output_path
+):
+    """Command that stretches the source audio by speed and delays it by
+    start_delta ms (cuts its start if negative); end_filter starts with a comma."""
+    if start_delta > 0:
+        return [
+            ffmpeg, "-i", source_path,
+            "-filter_complex",
+            f"[0:a]{stretch_filter(speed)}[a1]; "
+            + f"[a1]{delay_filter(start_delta)}{end_filter}[aout]",
+            "-map", "[aout]", *codec_args, output_path,
+        ]  # fmt: skip
+    return [
+        ffmpeg, "-i", source_path,
+        "-filter_complex",
+        f"[0:a]{stretch_filter(speed)}{end_filter}[a1]",
+        "-map", "[a1]", "-ss", f"{abs(start_delta)}ms",
+        *codec_args, output_path,
+    ]  # fmt: skip
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Fit the source audio to the target video at a single fixed speed, from a pair of matching scenes near the start and one near the end."
@@ -156,6 +178,15 @@ def main():
         "--output-kbps",
         help="Opus bit rate of the result in kb/s; default: 1.25 times the source",
         type=int,
+    )
+
+    parser.add_argument(
+        "-sm",
+        "--shift-ms",
+        help="move the result by this many milliseconds, for a source whose audio "
+        "is off its own picture: negative = earlier (-500 for audio 0.5 s late)",
+        type=float,
+        default=0,
     )
 
     parser.add_argument(
@@ -323,22 +354,15 @@ def main():
     )
 
     output_path = f"{os.path.splitext(target_path)[0]}_synced.{output_extension}"
-    if start_delta > 0:
-        ffmpeg_command = [
-            ffmpeg_script, "-i", source_path,
-            "-filter_complex",
-            f"[0:a]{stretch_filter(speed_delta)}[a1]; "
-            + f"[a1]{delay_filter(start_delta)}{end_filter}[aout]",
-            "-map", "[aout]", *output_codec_args, output_path,
-        ]  # fmt: skip
-    else:
-        ffmpeg_command = [
-            ffmpeg_script, "-i", source_path,
-            "-filter_complex",
-            f"[0:a]{stretch_filter(speed_delta)}{end_filter}[a1]",
-            "-map", "[a1]", "-ss", f"{abs(start_delta)}ms",
-            *output_codec_args, output_path,
-        ]  # fmt: skip
+    ffmpeg_command = sync_command(
+        ffmpeg_script,
+        source_path,
+        speed_delta,
+        start_delta + ARGS.shift_ms,
+        end_filter,
+        output_codec_args,
+        output_path,
+    )
 
     print(command_line(ffmpeg_command), end="\n\n")
 

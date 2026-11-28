@@ -750,3 +750,33 @@ def test_delay_filter_delays_every_channel(tmp_path):
 
     starts = [np.argmax(np.abs(samples[:, c]) > 0.01) / 48000 for c in range(6)]
     assert starts == pytest.approx([0.5] * 6, abs=0.01)
+
+
+@pytest.mark.parametrize("start_delta", [500, -500])
+def test_sync_command_moves_the_audio_by_the_start_delta(tmp_path, start_delta):
+    import numpy as np
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    source = tmp_path / "source.wav"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi",
+            "-i", "aevalsrc='if(between(t,1,1.1),sin(2*PI*1000*t),0)':s=48000:d=3",
+            str(source),
+        ],
+        check=True,
+    )  # fmt: skip
+    output = tmp_path / "output.wav"
+
+    command = fixed.sync_command(
+        "ffmpeg", str(source), 1, start_delta, "", [], str(output)
+    )
+    subprocess.run(["ffmpeg", "-loglevel", "error", *command[1:]], check=True)
+
+    raw = subprocess.check_output(
+        ["ffmpeg", "-loglevel", "error", "-i", str(output), "-f", "f32le", "-"]
+    )
+    samples = np.frombuffer(raw, np.float32)
+    beep = np.argmax(np.abs(samples) > 0.1) / 48000
+    assert beep == pytest.approx(1 + start_delta / 1000, abs=0.02)
