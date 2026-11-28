@@ -1,13 +1,3 @@
-import sys
-
-
-def is_sorted(arr):
-    for i in range(len(arr) - 1):
-        if arr[i] > arr[i + 1]:
-            return False
-    return True
-
-
 def find_twin_frames(
     main_frame_infos, brothers_frame_infos, reverse_main_and_twin=False
 ):
@@ -61,30 +51,35 @@ def find_twin_frames(
     for bad_index in sorted(bad_indexes, reverse=True):
         pairs.pop(bad_index)
 
-    # NOTE this only works with 1 frame error groups, but I've never found bigger groups in my tests
-    bad_indexes = []
-    for index, pair in enumerate(pairs):
-        # a frame cannot have a lower index than the previous one
-        if index > 0 and pair[possibly_bad_side] < pairs[index - 1][possibly_bad_side]:
-            bad_indexes.append(index)
-        # a frame cannot have a higher index than the next one
-        if (
-            index < len(pairs) - 1
-            and pair[possibly_bad_side] > pairs[index + 1][possibly_bad_side]
-        ):
-            bad_indexes.append(index)
+    return longest_ordered_pairs(pairs, possibly_bad_side)
 
-    for bad_index in sorted(bad_indexes, reverse=True):
-        pairs.pop(bad_index)
 
-    pairs_twin_indexes = [pair[possibly_bad_side] for pair in pairs]
-    if not is_sorted(pairs_twin_indexes):
-        print(
-            "Found a case unhandled by the software: too much unordered groups of frames"
-        )
-        sys.exit(1)
+def longest_ordered_pairs(pairs, side):
+    """Keep the pairs that belong to every longest run of pairs whose side indexes
+    increase.
 
-    return pairs
+    Wrong matches show up as pairs out of order: the longest run in order is the one
+    most likely right. Where runs of the same length disagree (often one wrong pair
+    against one right pair), there is no telling which one is right: both go.
+    """
+    n = len(pairs)
+    # before[i] / after[i]: longest run in order ending / starting with pair i
+    before = [1] * n
+    after = [1] * n
+    for i in range(n):
+        for j in range(i):
+            if pairs[j][side] < pairs[i][side]:
+                before[i] = max(before[i], before[j] + 1)
+    for i in reversed(range(n)):
+        for j in range(i + 1, n):
+            if pairs[i][side] < pairs[j][side]:
+                after[i] = max(after[i], after[j] + 1)
+    longest = max(before, default=0)
+    on_a_longest = [i for i in range(n) if before[i] + after[i] - 1 == longest]
+    # every longest run has exactly one pair at each position: a position taken by
+    # a single pair is a pair they all share
+    positions = [before[i] for i in on_a_longest]
+    return [pairs[i] for i in on_a_longest if positions.count(before[i]) == 1]
 
 
 def add_manual_twins(twins, start, end):

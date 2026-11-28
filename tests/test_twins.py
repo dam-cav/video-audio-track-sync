@@ -1,7 +1,10 @@
 import imagehash
-import pytest
 
-from common.twins import add_manual_twins, find_twin_frames, is_sorted
+from common.twins import (
+    add_manual_twins,
+    find_twin_frames,
+    longest_ordered_pairs,
+)
 
 
 def h(block):
@@ -17,12 +20,6 @@ def frames(first_index, hashes):
         {"scene_frame_index": first_index + i, "hash": hash}
         for i, hash in enumerate(hashes)
     ]
-
-
-def test_is_sorted():
-    assert is_sorted([])
-    assert is_sorted([1, 1, 2, 5])
-    assert not is_sorted([1, 3, 2])
 
 
 def test_matches_each_frame_to_its_closest_twin():
@@ -62,17 +59,39 @@ def test_drops_twins_out_of_order():
 
     twins = [p["twin"] for p in find_twin_frames(main, brothers)]
 
-    assert is_sorted(twins)
-    assert twins[:2] == [10, 11]
-    assert twins[-1] == 15
+    assert twins == [10, 11, 15]
 
 
-def test_exits_when_unordered_groups_remain():
-    main = frames(0, [h(0), h(1), h(5), h(6), h(2), h(3)])
+def test_keeps_the_right_neighbour_of_a_wrong_match():
+    main = frames(0, [h(0), h(1), h(6), h(3), h(4)])
     brothers = frames(10, [h(0), h(1), h(2), h(3), h(4), h(5), h(6)])
 
-    with pytest.raises(SystemExit):
-        find_twin_frames(main, brothers)
+    twins = [p["twin"] for p in find_twin_frames(main, brothers)]
+
+    assert twins == [10, 11, 13, 14]
+
+
+def test_drops_a_group_of_wrong_matches():
+    main = frames(0, [h(0), h(1), h(6), h(7), h(2), h(3), h(4)])
+    brothers = frames(10, [h(0), h(1), h(2), h(3), h(4), h(5), h(6), h(7)])
+
+    twins = [p["twin"] for p in find_twin_frames(main, brothers)]
+
+    assert twins == [10, 11, 12, 13, 14]
+
+
+def test_drops_both_pairs_when_runs_of_the_same_length_disagree():
+    # 2 -> 13 and 3 -> 12 cannot both be right, and nothing tells which one is
+    main = frames(0, [h(0), h(1), h(3), h(2), h(4)])
+    brothers = frames(10, [h(0), h(1), h(2), h(3), h(4)])
+
+    twins = [p["twin"] for p in find_twin_frames(main, brothers)]
+
+    assert twins == [10, 11, 14]
+
+
+def test_longest_ordered_pairs_of_nothing():
+    assert longest_ordered_pairs([], "twin") == []
 
 
 def test_ignores_frames_without_hash():
