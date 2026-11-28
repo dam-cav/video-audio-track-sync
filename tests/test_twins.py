@@ -2,6 +2,7 @@ import imagehash
 
 from common.twins import (
     add_manual_twins,
+    drop_stray_pairs,
     find_twin_frames,
     longest_ordered_pairs,
 )
@@ -119,3 +120,42 @@ def test_add_manual_twins_replaces_matches_outside_or_on_the_edges():
     twins = add_manual_twins(found, (2, 5), (8, 20))
 
     assert [(t["main"], t["twin"]) for t in twins] == [(2, 5), (3, 7), (5, 12), (8, 20)]
+
+
+def timed(times):
+    return [{"scene_frame_index": i, "pts_s": t} for i, t in enumerate(times)]
+
+
+def stray(source_times, target_times):
+    twins = [pair(i, i) for i in range(len(source_times))]
+    kept = drop_stray_pairs(twins, timed(source_times), timed(target_times))
+    return [t["main"] for t in kept]
+
+
+def test_drop_stray_pairs_drops_a_pair_off_its_neighbours():
+    # pair 2 matched a look-alike frame 0.7 s off
+    assert stray([5, 15, 25.7, 35, 45], [0, 10, 20, 30, 40]) == [0, 1, 3, 4]
+
+
+def test_drop_stray_pairs_keeps_both_sides_of_a_missing_scene():
+    # 20 s of the target are missing in the source after pair 2
+    assert stray([5, 15, 25, 15, 25], [0, 10, 20, 30, 40]) == [0, 1, 2, 3, 4]
+
+
+def test_drop_stray_pairs_follows_the_speed():
+    target = [0, 10, 20, 30, 40, 50]
+    source = [1.04 * t + 3 for t in target]
+    source[3] += 0.5
+
+    assert stray(source, target) == [0, 1, 2, 4, 5]
+
+
+def test_drop_stray_pairs_keeps_the_first_and_last_pairs():
+    target = [0, 10, 20, 30, 40, 50, 60]
+    source = [6, 15, 25, 35, 45, 55, 64]
+
+    assert stray(source, target) == [0, 1, 2, 3, 4, 5, 6]
+
+
+def test_drop_stray_pairs_needs_three_pairs():
+    assert stray([5, 30], [0, 10]) == [0, 1]

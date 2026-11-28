@@ -16,7 +16,12 @@ from PIL import Image
 
 # Lets "python script.py" find the common package; PyInstaller bundles it anyway.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-from common.twins import add_manual_twins, describe_frame_infos, find_twin_frames
+from common.twins import (
+    add_manual_twins,
+    describe_frame_infos,
+    drop_stray_pairs,
+    find_twin_frames,
+)
 from common.utils import (
     command_line,
     delete_frame_cache_files,
@@ -602,6 +607,7 @@ def main():
         (source_start_frame, target_start_frame),
         (source_end_frame, target_end_frame),
     )
+    twins = drop_stray_pairs(twins, source_frame_info, target_frame_info)
 
     # Timecodes
     timecodes = frame_index_to_timecodes(

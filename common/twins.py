@@ -1,3 +1,10 @@
+import itertools
+import statistics
+
+# how far (s) the time shift of a pair may move from its neighbour's
+STRAY_PAIR_TOLERANCE_S = 0.2
+
+
 def find_twin_frames(
     main_frame_infos, brothers_frame_infos, reverse_main_and_twin=False
 ):
@@ -96,6 +103,36 @@ def add_manual_twins(twins, start, end):
         *inner,
         {"main": source_end, "twin": target_end, "distance": 0},
     ]
+
+
+def drop_stray_pairs(twins, source_frame_infos, target_frame_infos):
+    """Drop the pairs whose time shift agrees with neither neighbour.
+
+    Between scenes missing in one version, source time = speed * target time + shift,
+    with the same shift for all pairs. A missing scene changes the shift from there on;
+    a pair matched to a look-alike frame (a flashing scene, a similar shot) moves it for
+    that pair only. The first and last pairs are the user's and always stay.
+    """
+    times = [
+        (
+            source_frame_infos[twin["main"]]["pts_s"],
+            target_frame_infos[twin["twin"]]["pts_s"],
+        )
+        for twin in twins
+    ]
+    if len(times) < 3:
+        return twins
+    speed = statistics.median(
+        (s2 - s1) / (t2 - t1) for (s1, t1), (s2, t2) in itertools.pairwise(times)
+    )
+    shifts = [s - speed * t for s, t in times]
+    inner = [
+        twins[i]
+        for i in range(1, len(twins) - 1)
+        if min(abs(shifts[i] - shifts[i - 1]), abs(shifts[i] - shifts[i + 1]))
+        <= STRAY_PAIR_TOLERANCE_S
+    ]
+    return [twins[0], *inner, twins[-1]]
 
 
 def describe_frame_infos(frame_dict):
