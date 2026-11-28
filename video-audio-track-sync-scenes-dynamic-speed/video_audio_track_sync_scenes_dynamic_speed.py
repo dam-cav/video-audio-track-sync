@@ -22,6 +22,8 @@ from common.utils import (
     delete_frame_cache_files,
     ffprobe_path,
     format_time,
+    get_audio_bitrate,
+    get_audio_channels,
     get_audio_ext,
     get_audio_hz,
     get_audio_start,
@@ -29,6 +31,7 @@ from common.utils import (
     get_fps,
     get_tbn,
     open_folder,
+    output_audio_format,
     run_cli,
 )
 
@@ -146,31 +149,18 @@ def frame_index_to_timecodes(
     return timecodes
 
 
-OPUS_RATES = (48000, 24000, 16000, 12000, 8000)
+def audio_extract_command(ffmpeg, source_path, pad_samples=0):
+    """Command that extracts the first audio track to source_path + ".wav", with
+    pad_samples of silence in front.
 
-
-def audio_extract_command(ffmpeg, source_path, codec, hz, pad_samples=0):
-    """Command that extracts the first audio track in a format rubberband reads,
-    with pad_samples of silence in front.
-
-    Returns the command and the extension of the file it writes.
+    32-bit float WAV keeps the decoded audio as it is until the one lossy
+    encoding at the end, and its length is exact; RF64 lifts the 4 GB limit.
     """
-    filters = [f"adelay=delays={pad_samples}S:all=1"] if pad_samples else []
-    if codec == "opus" and not filters:
-        extension, codec_args = "opus", ["-c:a", "copy"]
-    elif codec == "opus" or (codec not in ("ac3", "aac") and hz in OPUS_RATES):
-        # libopus rejects layouts like 5.1(side) and 320 kb/s on mono
-        filters.append("aformat=channel_layouts=7.1|5.1|stereo")
-        extension, codec_args = "opus", ["-c:a", "libopus", "-b:a", "320000"]
-    else:
-        # libopus does not take 44.1 kHz; RF64 lifts the 4 GB limit of WAV
-        extension, codec_args = "wav", ["-rf64", "auto"]
-    filter_args = ["-af", ",".join(filters)] if filters else []
-    command = [
-        ffmpeg, "-i", source_path, "-map", "0:a:0", "-vn", *filter_args, *codec_args,
-        f"{source_path}.{extension}",
+    filter_args = ["-af", f"adelay=delays={pad_samples}S:all=1"] if pad_samples else []
+    return [
+        ffmpeg, "-i", source_path, "-map", "0:a:0", "-vn", *filter_args,
+        "-c:a", "pcm_f32le", "-rf64", "auto", f"{source_path}.wav",
     ]  # fmt: skip
-    return command, extension
 
 
 def add_start_timecode(timecodes):
@@ -305,8 +295,10 @@ def measure_offset(source, target, rate, missing=(), window=8, max_lag=1.5):
 def finish_command(
     ffmpeg, stretched_path, target_path, output_path, hz, length,
     offset=0, missing=(), fill="silence", gain_db=0,
+    codec_args=("-rf64", "auto"), end_filter="",
 ):  # fmt: skip
-    """Command that writes the final audio, length samples at hz.
+    """Command that writes the final audio, length samples at hz, encoded with
+    codec_args after end_filter (see output_audio_format).
 
     The stretched audio is moved earlier by offset seconds (later if negative)
     and padded with silence or cut to length.
@@ -335,10 +327,8 @@ def finish_command(
                 f"volume='{inside}':eval=frame[t];"
                 "[s][t]amix=inputs=2:duration=first:normalize=0"
             )
-    if output_path.endswith(".opus"):
-        codec_args = ["-c:a", "libopus", "-b:a", "320000"]
-    else:
-        codec_args = ["-rf64", "auto"]
+    if end_filter:
+        graph += f",{end_filter}"
     return [
         ffmpeg, "-y", *inputs, "-filter_complex", graph, "-vn", *codec_args,
         output_path,
@@ -415,6 +405,19 @@ def main():
     )
 
     parser.add_argument(
+        "-oc",
+        "--output-codec",
+        help="codec of the result; default: FLAC for a lossless source, else Opus",
+        choices=["opus", "flac"],
+    )
+    parser.add_argument(
+        "-ob",
+        "--output-kbps",
+        help="Opus bit rate of the result in kb/s; default: 1.25 times the source",
+        type=int,
+    )
+
+    parser.add_argument(
         "-ff",
         "--ffmpeg",
         help="ffmpeg binary path; ffprobe is taken from the same folder",
@@ -468,14 +471,20 @@ def main():
     delete_frame_cache_files(source_frames_folder)
     delete_frame_cache_files(target_frames_folder)
 
-    source_audio_ext = get_audio_ext(source_path, ffprobe)
-
     # Get FPS and TBN for the source video
     source_fps = get_fps(source_path, ffprobe)
     source_tbn = get_tbn(source_path, ffprobe)
     source_pos_per_frame = source_tbn / source_fps
     source_audio_hz = get_audio_hz(source_path, ffprobe)
     source_audio_start = get_audio_start(source_path, ffprobe)
+    output_extension, output_codec_args, output_end_filter = output_audio_format(
+        get_audio_ext(source_path, ffprobe),
+        get_audio_bitrate(source_path, ffprobe),
+        get_audio_channels(source_path, ffprobe),
+        source_audio_hz,
+        ARGS.output_codec,
+        ARGS.output_kbps,
+    )
 
     # Get FPS and TBN for the target video
     target_fps = get_fps(target_path, ffprobe)
@@ -670,8 +679,9 @@ def main():
         end="\n\n",
     )
 
-    ffmpeg_get_audio_command, source_audio_ext = audio_extract_command(
-        ffmpeg_script, source_path, source_audio_ext, source_audio_hz, pad_samples
+    extracted_path = f"{source_path}.wav"
+    ffmpeg_get_audio_command = audio_extract_command(
+        ffmpeg_script, source_path, pad_samples
     )
     print("--------------------------")
     print(command_line(ffmpeg_get_audio_command))
@@ -682,21 +692,19 @@ def main():
     # The ratio sets the length of the output: the extracted audio, padding
     # included, stretched at the speed of the last pair after it. The container
     # duration can be longer than the audio, so it is measured on the audio itself.
-    source_samples = round(
-        get_duration(f"{source_path}.{source_audio_ext}", ffprobe) * source_audio_hz
-    )
+    source_samples = round(get_duration(extracted_path, ffprobe) * source_audio_hz)
     stretched_samples = stretched_length(end_pairs, source_samples)
     target_samples = round(target_duration * source_audio_hz)
     timing_difference_from_matching_start = stretched_samples / source_samples
 
-    output_path = f"{os.path.splitext(target_path)[0]}.{source_audio_ext}"
+    output_path = f"{os.path.splitext(target_path)[0]}.{output_extension}"
     # the stretched audio still gets moved and filled by a last ffmpeg pass
     stretched_path = f"{os.path.splitext(target_path)[0]}.stretched.wav"
     stretch_command = rubberband_command(
         rubberband_script,
         timemap_path,
         timing_difference_from_matching_start,
-        f"{source_path}.{source_audio_ext}",
+        extracted_path,
         stretched_path,
     )
     print("--------------------------")
@@ -704,6 +712,7 @@ def main():
     print("--------------------------")
 
     subprocess.run(stretch_command, check=True, stdin=subprocess.DEVNULL)
+    os.remove(extracted_path)
     print("--------------------------")
 
     offset = 0
@@ -790,6 +799,8 @@ def main():
         missing=missing_scenes,
         fill=missing_scenes_fill,
         gain_db=gain_db,
+        codec_args=output_codec_args,
+        end_filter=output_end_filter,
     )
     print("--------------------------")
     print(command_line(final_command))

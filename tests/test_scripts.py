@@ -8,11 +8,13 @@ import pytest
 from PIL import Image
 
 from common.utils import (
+    get_audio_channels,
     get_audio_ext,
     get_audio_hz,
     get_audio_start,
     get_duration,
     get_tbn,
+    output_audio_format,
 )
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -192,54 +194,22 @@ def test_fixed_speed_frame_images_match_their_frame_info(tmp_path, duration):
         assert (red > green) == is_red_scene, (number, info["pts_time"])
 
 
-OPUS_ARGS = [
-    "-af",
-    "aformat=channel_layouts=7.1|5.1|stereo",
-    "-c:a",
-    "libopus",
-    "-b:a",
-    "320000",
-]
-
-
-@pytest.mark.parametrize(
-    ("codec", "hz", "extension", "codec_args"),
-    [
-        ("opus", 48000, "opus", ["-c:a", "copy"]),
-        ("flac", 48000, "opus", OPUS_ARGS),
-        ("eac3", 48000, "opus", OPUS_ARGS),
-        ("aac", 48000, "wav", ["-rf64", "auto"]),
-        ("ac3", 48000, "wav", ["-rf64", "auto"]),
-        ("pcm_s16le", 44100, "wav", ["-rf64", "auto"]),
-        ("mp3", 44100, "wav", ["-rf64", "auto"]),
-    ],
-)
-def test_audio_extract_command(codec, hz, extension, codec_args):
-    command, ext = audio.audio_extract_command("ffmpeg", "in.mkv", codec, hz)
-
-    assert ext == extension
-    assert command == [
-        "ffmpeg", "-i", "in.mkv", "-map", "0:a:0", "-vn", *codec_args,
-        f"in.mkv.{extension}",
+def test_audio_extract_command_writes_float_wav():
+    assert audio.audio_extract_command("ffmpeg", "in.mkv") == [
+        "ffmpeg", "-i", "in.mkv", "-map", "0:a:0", "-vn",
+        "-c:a", "pcm_f32le", "-rf64", "auto", "in.mkv.wav",
     ]  # fmt: skip
 
 
 @pytest.mark.parametrize(
-    ("audio_args", "expected_codec"),
+    "audio_args",
     [
-        (["-ar", "48000", "-c:a", "flac"], "opus"),
-        (
-            ["-ar", "48000", "-c:a", "flac", "-filter:a:0", "pan=5.1(side)|c0=c0"],
-            "opus",
-        ),
-        (["-ar", "48000", "-c:a", "flac", "-ac:a:0", "1"], "opus"),
-        (["-ar", "44100", "-c:a", "pcm_s16le"], "pcm_s16le"),
-        (["-ar", "44100", "-c:a", "libvorbis"], "pcm_s16le"),
+        ["-ar", "48000", "-c:a", "flac"],
+        ["-ar", "48000", "-c:a", "flac", "-filter:a:0", "pan=5.1(side)|c0=c0"],
+        ["-ar", "44100", "-c:a", "libvorbis"],
     ],
 )
-def test_audio_extract_command_takes_the_first_track(
-    tmp_path, audio_args, expected_codec
-):
+def test_audio_extract_command_takes_the_first_track(tmp_path, audio_args):
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         pytest.skip("ffmpeg/ffprobe not installed")
     # a 2 s first track and a 1 s stereo second one: ffmpeg alone picks the second
@@ -255,15 +225,13 @@ def test_audio_extract_command_takes_the_first_track(
         ],
         check=True,
     )  # fmt: skip
-    codec = get_audio_ext(video)
-    hz = get_audio_hz(video)
 
-    command, ext = audio.audio_extract_command("ffmpeg", str(video), codec, hz)
+    command = audio.audio_extract_command("ffmpeg", str(video))
     subprocess.run(["ffmpeg", "-loglevel", "error", *command[1:]], check=True)
 
-    output = f"{video}.{ext}"
-    assert get_audio_ext(output) == expected_codec
-    assert get_duration(output) == pytest.approx(2, abs=0.1)
+    output = f"{video}.wav"
+    assert get_audio_ext(output) == "pcm_f32le"
+    assert get_duration(output) == pytest.approx(2, abs=0.01)
 
 
 def test_add_start_timecode_cuts_the_source_start():
@@ -280,24 +248,6 @@ def test_add_start_timecode_pads_the_source_when_the_target_starts_earlier():
     assert timecodes == [[0, 1], [150, 150], [350, 360]]
 
 
-@pytest.mark.parametrize(
-    ("codec", "hz", "expected_args"),
-    [
-        (
-            "opus",
-            48000,
-            ["-af", "adelay=delays=4800S:all=1,aformat=channel_layouts=7.1|5.1|stereo"]
-            + ["-c:a", "libopus", "-b:a", "320000"],
-        ),
-        ("pcm_s16le", 44100, ["-af", "adelay=delays=4800S:all=1", "-rf64", "auto"]),
-    ],
-)
-def test_audio_extract_command_pads_silence(codec, hz, expected_args):
-    command, _ = audio.audio_extract_command("ffmpeg", "in.mkv", codec, hz, 4800)
-
-    assert command[6:-1] == expected_args
-
-
 def test_audio_extract_command_padding_adds_silence(tmp_path):
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         pytest.skip("ffmpeg/ffprobe not installed")
@@ -311,13 +261,12 @@ def test_audio_extract_command_padding_adds_silence(tmp_path):
         check=True,
     )  # fmt: skip
 
-    command, ext = audio.audio_extract_command(
-        "ffmpeg", str(video), "pcm_s16le", 44100, 22050
-    )
+    command = audio.audio_extract_command("ffmpeg", str(video), 22050)
     subprocess.run(["ffmpeg", "-loglevel", "error", *command[1:]], check=True)
 
+    assert "adelay=delays=22050S:all=1" in command
     # 22050 samples at 44.1 kHz are 0.5 s
-    assert get_duration(f"{video}.{ext}") == pytest.approx(1.5, abs=0.001)
+    assert get_duration(f"{video}.wav") == pytest.approx(1.5, abs=0.001)
 
 
 def test_process_subtitles_drops_lines_before_the_target_start(tmp_path):
@@ -756,3 +705,29 @@ def test_rubberband_keeps_the_last_speed_without_an_end_pair(tmp_path):
     # every beep, the last ones too, at 1.1x
     assert onsets == pytest.approx([1.1 * k for k in range(len(onsets))], abs=0.06)
     assert len(onsets) == 20
+
+
+def test_finish_command_encodes_with_the_chosen_format(tmp_path):
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("ffmpeg/ffprobe not installed")
+    stretched = tmp_path / "stretched.wav"
+    output = tmp_path / "output.opus"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi",
+            "-i", "sine=f=440:d=2:r=44100", "-c:a", "pcm_f32le", str(stretched),
+        ],
+        check=True,
+    )  # fmt: skip
+    _, codec_args, end_filter = output_audio_format("aac", 64000, 1, 44100)
+
+    command = audio.finish_command(
+        "ffmpeg", str(stretched), "", str(output), 44100, 2 * 44100,
+        codec_args=codec_args, end_filter=end_filter,
+    )  # fmt: skip
+    subprocess.run(command, check=True, capture_output=True)
+
+    assert get_audio_ext(output) == "opus"
+    assert get_audio_hz(output) == 48000
+    assert get_audio_channels(output) == 1
+    assert get_duration(output) == pytest.approx(2, abs=0.03)
