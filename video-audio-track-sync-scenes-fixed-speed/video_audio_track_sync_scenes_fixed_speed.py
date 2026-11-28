@@ -114,6 +114,11 @@ def stretch_filter(speed):
     return f"rubberband=tempo={speed}:channels=together"
 
 
+def delay_filter(ms):
+    """ffmpeg filter that delays every channel by ms milliseconds."""
+    return f"adelay=delays={ms}:all=1"
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Fit the source audio to the target video at a single fixed speed, from a pair of matching scenes near the start and one near the end."
@@ -323,7 +328,7 @@ def main():
             ffmpeg_script, "-i", source_path,
             "-filter_complex",
             f"[0:a]{stretch_filter(speed_delta)}[a1]; "
-            + f"[a1]adelay={start_delta}|{start_delta}{end_filter}[aout]",
+            + f"[a1]{delay_filter(start_delta)}{end_filter}[aout]",
             "-map", "[aout]", *output_codec_args, output_path,
         ]  # fmt: skip
     else:

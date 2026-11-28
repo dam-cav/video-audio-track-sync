@@ -731,3 +731,22 @@ def test_finish_command_encodes_with_the_chosen_format(tmp_path):
     assert get_audio_hz(output) == 48000
     assert get_audio_channels(output) == 1
     assert get_duration(output) == pytest.approx(2, abs=0.03)
+
+
+def test_delay_filter_delays_every_channel(tmp_path):
+    import numpy as np
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    raw = subprocess.check_output(
+        [
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=1:r=48000",
+            "-af", "pan=5.1(side)|c0=c0|c1=c0|c2=c0|c3=c0|c4=c0|c5=c0,"
+            + fixed.delay_filter(500),
+            "-f", "f32le", "-",
+        ]
+    )  # fmt: skip
+    samples = np.frombuffer(raw, np.float32).reshape(-1, 6)
+
+    starts = [np.argmax(np.abs(samples[:, c]) > 0.01) / 48000 for c in range(6)]
+    assert starts == pytest.approx([0.5] * 6, abs=0.01)
