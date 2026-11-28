@@ -428,3 +428,22 @@ def test_rubberband_command_keeps_stereo_channels_together(tmp_path):
     # stretching each channel on its own drops this to about 0.86
     assert channel_correlation(source) > 0.99
     assert channel_correlation(output) > 0.97
+
+
+def test_stretch_filter_keeps_stereo_channels_together(tmp_path):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    source = tmp_path / "source.wav"
+    output = tmp_path / "output.wav"
+    near_mono_stereo(source)
+
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error", "-i", str(source),
+            "-af", fixed.stretch_filter(1.1), str(output),
+        ],
+        check=True,
+    )  # fmt: skip
+
+    # stretching each channel on its own drops this to about 0.98
+    assert channel_correlation(output) > 0.995

@@ -105,6 +105,17 @@ def capture_frame_info(
     return frame_info
 
 
+def stretch_filter(speed):
+    """ffmpeg filter that changes the audio speed, keeping stereo channels together.
+
+    libopus rejects layouts like 5.1(side), hence the aformat.
+    """
+    return (
+        f"rubberband=tempo={speed}:channels=together,"
+        "aformat=channel_layouts=7.1|5.1|stereo"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(
         description="Fit the source audio to the target video at a single fixed speed, from a pair of matching scenes near the start and one near the end."
@@ -288,7 +299,6 @@ def main():
     )
 
     output_audio_ext = "opus"
-    OPUS_WORKAROUND = ", aformat=channel_layouts=7.1|5.1|stereo"
 
     output_hz = 48000 if source_audio_hz == 44100 else source_audio_hz
     output_path = f"{os.path.splitext(target_path)[0]}_synced.{output_audio_ext}"
@@ -296,7 +306,7 @@ def main():
         ffmpeg_command = [
             ffmpeg_script, "-i", source_path,
             "-filter_complex",
-            f"[0:a]rubberband=tempo={speed_delta}{OPUS_WORKAROUND}[a1]; "
+            f"[0:a]{stretch_filter(speed_delta)}[a1]; "
             + f"[a1]adelay={start_delta}|{start_delta}[aout]",
             "-map", "[aout]",
             "-ar", str(output_hz), "-c:a", "libopus", output_path,
@@ -305,7 +315,7 @@ def main():
         ffmpeg_command = [
             ffmpeg_script, "-i", source_path,
             "-filter_complex",
-            f"[0:a]rubberband=tempo={speed_delta}{OPUS_WORKAROUND}[a1]",
+            f"[0:a]{stretch_filter(speed_delta)}[a1]",
             "-map", "[a1]", "-ss", f"{abs(start_delta)}ms",
             "-ar", str(output_hz), "-c:a", "libopus", output_path,
         ]  # fmt: skip

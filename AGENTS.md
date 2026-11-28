@@ -81,3 +81,6 @@ House rules. They override any default behaviour of the agent.
 - libopus only accepts 48/24/16/12/8 kHz and a limited set of channel layouts: that is why
   44.1 kHz audio is resampled to 48 kHz or converted to WAV, and why the fixed-speed filter
   chain forces `aformat=channel_layouts=7.1|5.1|stereo`.
+- rubberband stretches each channel on its own by default, which makes the channels of a
+  (near-mono) stereo track drift apart: the CLI gets `--centre-focus`, the ffmpeg filter
+  `channels=together`.
