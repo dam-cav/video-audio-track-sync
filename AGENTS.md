@@ -84,3 +84,5 @@ House rules. They override any default behaviour of the agent.
 - rubberband stretches each channel on its own by default, which makes the channels of a
   (near-mono) stereo track drift apart: the CLI gets `--centre-focus`, the ffmpeg filter
   `channels=together`.
+- Stay on rubberband's default R2 engine: R3 (`-3`) does not follow `--timemap` (it ignores
+  missing scenes and lags behind speed changes). R2 loses well under 1 dB with real timemaps.
