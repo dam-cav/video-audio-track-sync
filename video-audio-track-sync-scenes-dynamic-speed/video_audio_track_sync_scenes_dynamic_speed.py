@@ -215,28 +215,51 @@ def split_missing_scenes(timecodes):
     return timecodes, missing
 
 
-def missing_scenes_command(
-    ffmpeg, stretched_path, target_path, missing, hz, fill, output_path
-):
-    """Command that silences the missing scenes of the stretched audio or, with
-    fill="target", replaces them with the audio of the target.
-
-    missing holds (start, end) spans in samples at hz; short fades at their edges
-    avoid clicks. amix converts the target to the rate and channels of the
-    stretched audio, its first input.
-    """
+def inside_missing_scenes(missing, hz):
+    """ffmpeg expression of t: 1 inside the missing (start, end) sample spans,
+    0 outside, with 50 ms fades across their edges."""
     fade = 0.05
     inside = "0"
     for start, end in missing:
         span = f"clip(min(t-{start / hz:.6f},{end / hz:.6f}-t)/{fade}+0.5,0,1)"
         inside = f"max({inside},{span})"
+    return inside
+
+
+def loudness_command(ffmpeg, path, missing, hz):
+    """Command that measures the integrated loudness of the first audio track of
+    path outside the missing scenes; read it with parse_loudness."""
+    mask = f"volume='1-{inside_missing_scenes(missing, hz)}':eval=frame"
+    return [
+        ffmpeg, "-hide_banner", "-nostats", "-i", path, "-map", "0:a:0",
+        "-af", f"asetnsamples=n=256,{mask},ebur128", "-f", "null", "-",
+    ]  # fmt: skip
+
+
+def parse_loudness(output):
+    """Integrated loudness in LUFS from the summary of the ebur128 filter."""
+    return float(re.findall(r"I:\s+(-?[\d.]+) LUFS", output)[-1])
+
+
+def missing_scenes_command(
+    ffmpeg, stretched_path, target_path, missing, hz, fill, output_path, gain_db=0
+):
+    """Command that silences the missing scenes of the stretched audio or, with
+    fill="target", replaces them with the audio of the target, gain_db louder.
+
+    missing holds (start, end) spans in samples at hz; short fades at their edges
+    avoid clicks. amix converts the target to the rate and channels of the
+    stretched audio, its first input.
+    """
+    inside = inside_missing_scenes(missing, hz)
     chunks = "asetnsamples=n=256"
     graph = f"[0:a]{chunks},volume='1-{inside}':eval=frame"
     inputs = ["-i", stretched_path]
     if fill == "target":
         inputs += ["-i", target_path]
         graph += (
-            f"[s];[1:a:0]{chunks},volume='{inside}':eval=frame[t];"
+            f"[s];[1:a:0]{chunks},volume={gain_db:.2f}dB,"
+            f"volume='{inside}':eval=frame[t];"
             "[s][t]amix=inputs=2:duration=first:normalize=0"
         )
     if output_path.endswith(".opus"):
@@ -607,7 +630,6 @@ def main():
     print(command_line(stretch_command))
     print("--------------------------")
 
-    fill_command = None
     if missing_scenes:
         print(
             f"Target scenes missing from the source, filled with {missing_scenes_fill}:"
@@ -616,18 +638,7 @@ def main():
             start_time = format_time(start / source_audio_hz)
             end_time = format_time(end / source_audio_hz)
             print(f"  {start_time} --> {end_time}")
-        fill_command = missing_scenes_command(
-            ffmpeg_script,
-            stretched_path,
-            target_path,
-            missing_scenes,
-            source_audio_hz,
-            missing_scenes_fill,
-            output_path,
-        )
-        print("--------------------------")
-        print(command_line(fill_command))
-        print("--------------------------")
+        print("The command that fills them follows the stretch.", end="\n\n")
 
     # Run commands
     subprocess.run(ffmpeg_get_audio_command, check=True, stdin=subprocess.DEVNULL)
@@ -636,7 +647,44 @@ def main():
     subprocess.run(stretch_command, check=True, stdin=subprocess.DEVNULL)
     print("--------------------------")
 
-    if fill_command:
+    if missing_scenes:
+        gain_db = 0
+        if missing_scenes_fill == "target":
+            # bring the target audio to the loudness of the stretched audio,
+            # both measured where they cover the same scenes
+            loudness = [
+                parse_loudness(
+                    subprocess.run(
+                        loudness_command(
+                            ffmpeg_script, path, missing_scenes, source_audio_hz
+                        ),
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        stdin=subprocess.DEVNULL,
+                    ).stderr
+                )
+                for path in (stretched_path, target_path)
+            ]
+            if min(loudness) > -70:
+                gain_db = loudness[0] - loudness[1]
+            print(
+                f"Loudness outside the missing scenes: source {loudness[0]} LUFS, "
+                f"target {loudness[1]} LUFS; target gain {gain_db:+.1f} dB"
+            )
+        fill_command = missing_scenes_command(
+            ffmpeg_script,
+            stretched_path,
+            target_path,
+            missing_scenes,
+            source_audio_hz,
+            missing_scenes_fill,
+            output_path,
+            gain_db,
+        )
+        print("--------------------------")
+        print(command_line(fill_command))
+        print("--------------------------")
         subprocess.run(fill_command, check=True, stdin=subprocess.DEVNULL)
         os.remove(stretched_path)
         print("--------------------------")

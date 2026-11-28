@@ -469,7 +469,7 @@ def test_split_missing_scenes_without_room_for_a_pair_marks_the_whole_segment():
     assert missing == [(100, 900)]
 
 
-def fill_missing_scenes(tmp_path, fill):
+def fill_missing_scenes(tmp_path, fill, gain_db=0):
     """Run missing_scenes_command on 6 s of mono 440 Hz at 44.1 kHz, with 2-4 s
     missing, against a stereo 48 kHz target at 1000 Hz. Returns the output samples
     and the probed output file."""
@@ -499,7 +499,7 @@ def fill_missing_scenes(tmp_path, fill):
 
     command = audio.missing_scenes_command(
         "ffmpeg", str(stretched), str(target), [(88200, 176400)], 44100, fill,
-        str(output),
+        str(output), gain_db,
     )  # fmt: skip
     subprocess.run(command, check=True, capture_output=True)
 
@@ -545,3 +545,54 @@ def test_missing_scenes_command_fills_the_missing_scenes_with_the_target(tmp_pat
     assert dominant_hz(window(samples, 2.1, 3.9)) == pytest.approx(1000, abs=2)
     assert dominant_hz(window(samples, 4.1, 5.5)) == pytest.approx(440, abs=2)
     assert rms(window(samples, 2.1, 3.9)) == pytest.approx(0.125 / 2**0.5, rel=0.05)
+
+
+def test_missing_scenes_command_applies_the_gain_to_the_target(tmp_path):
+    samples, _ = fill_missing_scenes(tmp_path, "target", gain_db=-6.02)
+
+    assert rms(window(samples, 2.1, 3.9)) == pytest.approx(0.125 / 8**0.5, rel=0.05)
+    assert rms(window(samples, 0.5, 1.9)) == pytest.approx(0.125 / 2**0.5, rel=0.05)
+
+
+def test_parse_loudness_reads_the_summary():
+    output = """[Parsed_ebur128_0 @ 0x1] t: 0.4 TARGET:-23 LUFS M: -40.1 S:-120.7 I: -40.1 LUFS
+[Parsed_ebur128_0 @ 0x1] Summary:
+
+  Integrated loudness:
+    I:         -37.9 LUFS
+    Threshold: -47.9 LUFS
+"""
+
+    assert audio.parse_loudness(output) == -37.9
+
+
+def test_loudness_command_ignores_the_missing_scenes(tmp_path):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    quiet = tmp_path / "quiet.wav"
+    mixed = tmp_path / "mixed.wav"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error",
+            "-f", "lavfi", "-i", "sine=f=440:d=4:r=48000,volume=0.1", str(quiet),
+        ],
+        check=True,
+    )  # fmt: skip
+    # 4 s quiet, then 4 s 20 dB louder
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error", "-i", str(quiet),
+            "-f", "lavfi", "-i", "sine=f=440:d=4:r=48000",
+            "-filter_complex", "[0:a][1:a]concat=n=2:v=0:a=1", str(mixed),
+        ],
+        check=True,
+    )  # fmt: skip
+
+    def loudness(path, missing):
+        command = audio.loudness_command("ffmpeg", str(path), missing, 48000)
+        result = subprocess.run(command, check=True, capture_output=True, text=True)
+        return audio.parse_loudness(result.stderr)
+
+    assert loudness(mixed, [(192000, 384000)]) == pytest.approx(
+        loudness(quiet, []), abs=0.5
+    )
