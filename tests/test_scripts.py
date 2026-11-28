@@ -447,3 +447,23 @@ def test_stretch_filter_keeps_stereo_channels_together(tmp_path):
 
     # stretching each channel on its own drops this to about 0.98
     assert channel_correlation(output) > 0.995
+
+
+def test_split_missing_scenes_keeps_the_previous_speed_and_marks_the_rest():
+    timecodes, missing = audio.split_missing_scenes(
+        [[0, 0], [100, 125], [200, 1000], [300, 1125], [400, 3000]]
+    )
+
+    # 100 -> 200 needs 8.75x: the source keeps 1.25x until 250, 250-1000 is missing;
+    # 300 -> 400 needs 18.75x: again 1.25x until 1250, 1250-3000 is missing
+    assert timecodes == [
+        [0, 0], [100, 125], [199, 250], [200, 1000], [300, 1125], [399, 1250], [400, 3000],
+    ]  # fmt: skip
+    assert missing == [(250, 1000), (1250, 3000)]
+
+
+def test_split_missing_scenes_without_room_for_a_pair_marks_the_whole_segment():
+    timecodes, missing = audio.split_missing_scenes([[0, 0], [100, 100], [101, 900]])
+
+    assert timecodes == [[0, 0], [100, 100], [101, 900]]
+    assert missing == [(100, 900)]

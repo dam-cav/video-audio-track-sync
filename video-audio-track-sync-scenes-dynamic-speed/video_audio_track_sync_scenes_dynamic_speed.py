@@ -185,6 +185,36 @@ def add_start_timecode(timecodes):
     return [[offset + pad, 1], *shifted], pad
 
 
+def split_missing_scenes(timecodes):
+    """Find the target scenes that have no source counterpart.
+
+    A segment that needs a speedup above 1.5 means the target has a scene the
+    source lacks: the source keeps the speed of the previous segment and the rest
+    of the target segment is missing. Returns the timecodes with the pairs that
+    end the source part and the missing spans as (start, end) target samples.
+    """
+    timecodes = [list(pair) for pair in timecodes]
+    missing = []
+    previous_speed = 1
+    index = 0
+    while index < len(timecodes) - 1:
+        (source, target), (next_source, next_target) = timecodes[index : index + 2]
+        speed = (next_target - target) / (next_source - source)
+        if speed > 1.5 and next_source - source < 2:
+            # no room for another pair: the whole target segment is missing
+            missing.append((target, next_target))
+            index += 1
+        elif speed > 1.5:
+            source_part_end = round((next_source - source) * previous_speed + target)
+            timecodes.insert(index + 1, [next_source - 1, source_part_end])
+            missing.append((source_part_end, next_target))
+            index += 2
+        else:
+            previous_speed = speed
+            index += 1
+    return timecodes, missing
+
+
 def write_timemap(path, timecodes):
     """Write the source/target sample pairs in the format of rubberband --timemap."""
     with open(path, "w") as out_file:
@@ -490,35 +520,7 @@ def main():
     )
     timecodes.append([source_end - 1, new_end - 1])
 
-    # For speedups > 1.5, instead of stretching the audio a lot, keep the same speed and silence the surplus
-    previous_retiming = 1
-    high_retime_index = 0
-    append_retime_timecodes = []
-    while high_retime_index < len(timecodes) - 1:
-        current_retiming = (
-            timecodes[high_retime_index][1] - timecodes[high_retime_index + 1][1]
-        ) / (timecodes[high_retime_index][0] - timecodes[high_retime_index + 1][0])
-        if current_retiming > 1.5:
-            retimed_scene_with_target_previous_part = (
-                timecodes[high_retime_index + 1][0] - timecodes[high_retime_index][0]
-            ) * previous_retiming + timecodes[high_retime_index][1]
-            append_retime_timecodes.insert(
-                0,
-                {
-                    "index": high_retime_index + 1,
-                    "pair": [
-                        timecodes[high_retime_index + 1][0] - 1,
-                        round(retimed_scene_with_target_previous_part),
-                    ],
-                },
-            )  # watch out for chunks
-            high_retime_index += 1
-        else:
-            previous_retiming = current_retiming
-        high_retime_index += 1
-
-    for retime in append_retime_timecodes:
-        timecodes.insert(retime["index"], retime["pair"])
+    timecodes, _ = split_missing_scenes(timecodes)
 
     write_timemap(timemap_path, timecodes)
 
