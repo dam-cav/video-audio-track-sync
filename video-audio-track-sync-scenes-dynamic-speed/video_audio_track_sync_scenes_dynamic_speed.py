@@ -194,11 +194,26 @@ def add_start_timecode(timecodes):
     return [[offset + pad, 1], *shifted], pad
 
 
-def stretched_length(timecodes, source_length):
-    """Samples of the stretched audio when the speed between the last two pairs
-    goes on until the end of the source, source_length samples long."""
-    (source, target), (last_source, last_target) = timecodes[-2:]
-    speed = (last_target - target) / (last_source - source)
+def stretched_length(timecodes, source_length, min_gap=0):
+    """Samples of the stretched audio when the speed of the last pairs goes on
+    until the end of the source, source_length samples long.
+
+    The speed is measured from the last pair back to the first one with no missing
+    scene in between (see is_missing_scene): over a few seconds only, the frame
+    timing of two pairs alone would put it off by several per mille, minutes of
+    tail would drift by more than a second."""
+    typical = typical_speed(timecodes)
+    first = len(timecodes) - 1
+    while first > 0 and not is_missing_scene(
+        timecodes[first - 1], timecodes[first], typical, min_gap
+    ):
+        first -= 1
+    (source, target), (last_source, last_target) = timecodes[first], timecodes[-1]
+    speed = (
+        (last_target - target) / (last_source - source)
+        if first < len(timecodes) - 1
+        else typical
+    )
     return round(last_target + (source_length - last_source) * speed)
 
 
@@ -330,6 +345,16 @@ def source_cuts(twins, source_frame_infos, target_frame_infos, sample_source):
     return cuts
 
 
+def is_missing_scene(pair, next_pair, typical, min_gap):
+    """Whether the target has a scene the source lacks between two (source, target)
+    pairs: the segment is GAP_SPEED_FACTOR faster than the typical speed and at
+    least min_gap samples longer in the target."""
+    (source, target), (next_source, next_target) = pair, next_pair
+    speed = (next_target - target) / (next_source - source)
+    extra = (next_target - target) - (next_source - source) * typical
+    return speed > typical * GAP_SPEED_FACTOR and extra >= min_gap
+
+
 def split_missing_scenes(timecodes, cuts=None, min_gap=0):
     """Find the target scenes that have no source counterpart.
 
@@ -357,8 +382,9 @@ def split_missing_scenes(timecodes, cuts=None, min_gap=0):
     previous_speed = typical
     for (source, target), (next_source, next_target) in itertools.pairwise(timecodes):
         speed = (next_target - target) / (next_source - source)
-        extra = (next_target - target) - (next_source - source) * typical
-        if speed > typical * GAP_SPEED_FACTOR and extra >= min_gap:
+        if is_missing_scene(
+            (source, target), (next_source, next_target), typical, min_gap
+        ):
             source_part_end = round((next_source - source) * previous_speed + target)
             parts[-1].append([next_source, source_part_end])
             repeat_start = next_target - (source_part_end - target)
@@ -946,8 +972,9 @@ def main():
     # Initial timecode to cut off the beginning
     timecodes, pad_samples = add_start_timecode(timecodes)
 
-    # no pair for the end: rubberband keeps the speed of the last pair, see the ratio
-    end_pairs = timecodes[-2:]
+    # no pair for the end: rubberband keeps the speed of the last pairs, see the
+    # ratio; the first timecode is not a pair but the start at speed 1
+    end_pairs = timecodes[1:]
     parts, missing_scenes, repeated_spans = split_missing_scenes(
         timecodes,
         {pair + pad_samples: cut + pad_samples for pair, cut in cuts.items()},
@@ -977,7 +1004,9 @@ def main():
     # at the speed of the last pair. The container duration can be longer than
     # the audio, so it is measured on the audio itself.
     source_samples = round(get_duration(extracted_path, ffprobe) * source_audio_hz)
-    stretched_samples = stretched_length(end_pairs, source_samples)
+    stretched_samples = stretched_length(
+        end_pairs, source_samples, round(MIN_GAP_S * source_audio_hz)
+    )
     target_samples = round(target_duration * source_audio_hz)
 
     output_path = f"{os.path.splitext(target_path)[0]}.{output_extension}"

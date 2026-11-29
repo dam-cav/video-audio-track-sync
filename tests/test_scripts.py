@@ -955,6 +955,15 @@ def test_stretched_length_keeps_the_speed_of_the_last_pairs():
     assert audio.stretched_length([[0, 0], [100, 150]], 200) == 300
 
 
+def test_stretched_length_measures_the_speed_since_the_last_missing_scene():
+    # the last two pairs alone, a frame off, would say 1.1x
+    pairs = [[0, 0], [1000, 1000], [2000, 2000], [2060, 2066]]
+    assert audio.stretched_length(pairs, 10000) == round(2066 + 7940 * 2066 / 2060)
+    # a missing scene before the last pair: the typical speed
+    pairs = [[0, 0], [1000, 1000], [2000, 2000], [3000, 3500]]
+    assert audio.stretched_length(pairs, 4000) == 4500
+
+
 @pytest.mark.parametrize("length_s", [3, 5])
 def test_finish_command_pads_or_cuts_to_the_length(tmp_path, length_s):
     import numpy as np
