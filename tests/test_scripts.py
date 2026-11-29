@@ -432,6 +432,94 @@ def test_split_missing_scenes_plays_once_when_the_gap_is_short():
     assert repeated == []
 
 
+def test_split_missing_scenes_splits_a_short_gap_at_the_source_cut():
+    # too short to repeat; the source cuts at 150: 100-150 follows the first pair,
+    # 150-200 ends on the next one
+    parts, missing, repeated = audio.split_missing_scenes(
+        [[0, 0], [100, 100], [200, 260]], {200: 150}
+    )
+
+    assert parts == [[[0, 0], [100, 100], [150, 150]], [[150, 210], [200, 260]]]
+    assert missing == [(150, 210)]
+    assert repeated == []
+
+
+def test_split_missing_scenes_ignores_a_cut_outside_the_segment():
+    parts, missing, _ = audio.split_missing_scenes(
+        [[0, 0], [100, 100], [200, 260]], {200: 50}
+    )
+
+    assert parts == [[[0, 0], [100, 100], [200, 200]], [[200, 260]]]
+    assert missing == [(200, 260)]
+
+
+def block_hash(block):
+    import imagehash
+
+    return imagehash.hex_to_hash(f"{0xFF << (8 * block):016x}")
+
+
+def cut_case(sampled_blocks, target_end=14):
+    """Pairs at source 0 s -> target 0 s and source 6 s -> target target_end s;
+    target scene changes: shots 0, 1, 2 just after the first pair, 3-6 up to the
+    next one. The source frames in between, one a second, show the given shots."""
+    source = [
+        {"scene_frame_index": 0, "pts_s": 0, "audio_sample": 0, "hash": block_hash(0)},
+        {
+            "scene_frame_index": 1,
+            "pts_s": 6,
+            "audio_sample": 6000,
+            "hash": block_hash(6),
+        },
+    ]
+    times = [0, 2, 6, 8, 10, 12, 14]
+    target = [
+        {"scene_frame_index": i, "pts_s": t * target_end / 14, "hash": block_hash(i)}
+        for i, t in enumerate(times)
+    ]
+    twins = [{"main": 0, "twin": 0}, {"main": 1, "twin": 6}]
+    frames = [(1000 * i, block_hash(b)) for i, b in enumerate(sampled_blocks)]
+    return audio.source_cuts(twins, source, target, lambda start, end: frames)
+
+
+def test_source_cuts_finds_where_the_source_cuts():
+    assert cut_case([0, 0, 1, 1, 5, 5, 6]) == {6000: 4000}
+
+
+def test_source_cuts_without_frames_of_the_scene_after_the_gap():
+    assert cut_case([0, 0, 1, 1, 1, 1, 1]) == {}
+
+
+def test_source_cuts_takes_the_last_run_after_the_gap():
+    # a frame like the scene after the gap, then the scene before it again
+    assert cut_case([0, 5, 1, 1, 7, 5, 6]) == {6000: 5000}
+
+
+def test_source_cuts_leaves_long_gaps_to_the_repeat():
+    assert cut_case([0, 0, 1, 1, 5, 5, 6], target_end=42) == {}
+
+
+def test_sample_frames_hashes_frames_at_their_audio_samples(tmp_path):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    video = tmp_path / "video.mp4"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+            "testsrc=d=4:r=25:s=160x120", str(video),
+        ],
+        check=True,
+    )  # fmt: skip
+
+    frames = audio.sample_frames(
+        "ffmpeg", str(video), 1, 3, str(tmp_path / "cut"), None, "dhash8", 0.5, 48000
+    )
+
+    # 2 s at 5 frames a second, from 1 s of video = 0.5 s into the audio
+    assert [sample for sample, _ in frames] == [24000 + 9600 * i for i in range(10)]
+    assert not (tmp_path / "cut").exists()
+
+
 def test_split_missing_scenes_without_missing_scenes_gives_one_part():
     parts, missing, _ = audio.split_missing_scenes([[0, 1], [100, 110], [200, 220]])
 

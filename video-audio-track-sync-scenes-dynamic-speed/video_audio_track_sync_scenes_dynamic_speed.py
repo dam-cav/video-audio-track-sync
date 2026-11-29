@@ -192,7 +192,97 @@ def stretched_length(timecodes, source_length):
     return round(last_target + (source_length - last_source) * speed)
 
 
-def split_missing_scenes(timecodes):
+# frames per second looked at where the source may cut, around a missing scene
+CUT_SEARCH_FPS = 5
+
+
+def sample_frames(
+    ffmpeg, path, start, end, folder, mogrify, hash_name, audio_start, audio_hz
+):
+    """Hashes of the frames from start to end seconds, CUT_SEARCH_FPS a second, as
+    (audio sample, hash) pairs; mogrify, if given, trims their black borders."""
+    os.makedirs(folder, exist_ok=True)
+    subprocess.run(
+        [
+            ffmpeg, "-loglevel", "error", "-ss", str(start), "-t", str(end - start),
+            "-i", path, "-vf", f"fps={CUT_SEARCH_FPS}", f"{folder}/cut%05d.jpg",
+        ],
+        check=True,
+        stdin=subprocess.DEVNULL,
+    )  # fmt: skip
+    frames = []
+    for index, name in enumerate(sorted(os.listdir(folder))):
+        image_path = os.path.join(folder, name)
+        if mogrify:
+            trim_borders(mogrify, image_path)
+        seconds = start + index / CUT_SEARCH_FPS
+        frames.append(
+            (
+                round((seconds - audio_start) * audio_hz),
+                image_hash(Image.open(image_path), hash_name),
+            )
+        )
+        os.remove(image_path)
+    os.rmdir(folder)
+    return frames
+
+
+def source_cuts(twins, source_frame_infos, target_frame_infos, sample_source):
+    """Where the source cuts from the scene of each pair to the scene of the next,
+    around the target scenes the source lacks.
+
+    Between two such pairs the source holds the end of the scene before the cut
+    and the start of the one after it, up to the next pair. sample_source(start,
+    end) gives (audio sample, hash) of source frames between two times in seconds:
+    each frame that looks clearly closer (by a tenth of the hash bits) to the
+    target scene changes just after the first pair, or just before the next one,
+    goes with that side. The cut is where the last run of frames of the side after
+    the gap starts. Returns {audio sample of the next pair: audio sample of the cut}.
+    """
+    cuts = {}
+    for first, second in itertools.pairwise(twins):
+        source_start = source_frame_infos[first["main"]]["pts_s"]
+        source_end = source_frame_infos[second["main"]]["pts_s"]
+        start = target_frame_infos[first["twin"]]["pts_s"]
+        end = target_frame_infos[second["twin"]]["pts_s"]
+        span = source_end - source_start
+        # only around missing scenes too short to repeat the segment around
+        # (see split_missing_scenes; 3x at a speed of 1, a little more for margin)
+        if not 1.5 < (end - start) / span < 3.5:
+            continue
+        targets = [
+            f
+            for f in target_frame_infos[first["twin"] : second["twin"] + 1]
+            if f["hash"] is not None
+        ]
+        before = [f["hash"] for f in targets if f["pts_s"] <= start + span]
+        after = [f["hash"] for f in targets if f["pts_s"] >= end - span]
+        if not before or not after:
+            continue
+        frames = sample_source(source_start, source_end)
+        if not frames:
+            continue
+        margin = frames[0][1].hash.size / 10
+        sides = []
+        for sample, frame_hash in frames:
+            to_before = min(frame_hash - h for h in before)
+            to_after = min(frame_hash - h for h in after)
+            if to_after < to_before - margin:
+                sides.append((sample, "after"))
+            elif to_before < to_after - margin:
+                sides.append((sample, "before"))
+        cut = None
+        for sample, side in sides:
+            if side == "before":
+                cut = None
+            elif cut is None:
+                cut = sample
+        if cut is not None:
+            cuts[int(source_frame_infos[second["main"]]["audio_sample"])] = cut
+    return cuts
+
+
+def split_missing_scenes(timecodes, cuts=None):
     """Find the target scenes that have no source counterpart.
 
     A segment that needs a speedup above 1.5 means the target has a scene the
@@ -202,7 +292,9 @@ def split_missing_scenes(timecodes):
     from the first pair, once ending on the next pair, and the target in between
     is missing. When the target between the two plays would be shorter than the
     segment, the second play would follow the first almost at once: the segment
-    plays once only, from the first pair. rubberband cannot jump over a
+    is split at the source cut instead (see source_cuts), the part before it
+    following the first pair and the rest ending on the next one; without a known
+    cut it plays once, from the first pair. rubberband cannot jump over a
     gap (it maps whole chunks of a few hundred samples and drops a pair in the same
     chunk as the next one), so the timecodes are cut there into parts stretched
     one by one. Returns the parts, lists of [source, target] pairs, the missing
@@ -210,6 +302,7 @@ def split_missing_scenes(timecodes):
     (start, end) target samples. Every part but the last ends with the pair of the
     end of its source audio.
     """
+    cuts = cuts or {}
     parts = [[list(timecodes[0])]]
     missing, repeated = [], []
     previous_speed = 1
@@ -223,6 +316,15 @@ def split_missing_scenes(timecodes):
                 missing.append((source_part_end, repeat_start))
                 repeated.append((target, next_target))
                 parts.append([[source, repeat_start], [next_source, next_target]])
+            elif source < cuts.get(next_source, source) < next_source:
+                # too short to repeat: the source cut splits the segment
+                cut = cuts[next_source]
+                cut_end = round((cut - source) * previous_speed + target)
+                resume = next_target - round((next_source - cut) * previous_speed)
+                parts[-1][-1] = [cut, cut_end]
+                if resume > cut_end:
+                    missing.append((cut_end, resume))
+                parts.append([[cut, resume], [next_source, next_target]])
             else:
                 missing.append((source_part_end, next_target))
                 parts.append([[next_source, next_target]])
@@ -772,12 +874,33 @@ def main():
         twins.pop(index)
         timecodes.pop(index)
 
+    print("Looking for where the source cuts around the missing scenes...")
+    cuts = source_cuts(
+        twins,
+        source_frame_info,
+        target_frame_info,
+        lambda start, end: sample_frames(
+            ffmpeg_script,
+            source_path,
+            start,
+            end,
+            os.path.join(source_frames_folder, "cut"),
+            mogrify if source_cut_borders else None,
+            ARGS.image_hash,
+            source_audio_start,
+            source_audio_hz,
+        ),
+    )
+
     # Initial timecode to cut off the beginning
     timecodes, pad_samples = add_start_timecode(timecodes)
 
     # no pair for the end: rubberband keeps the speed of the last pair, see the ratio
     end_pairs = timecodes[-2:]
-    parts, missing_scenes, repeated_spans = split_missing_scenes(timecodes)
+    parts, missing_scenes, repeated_spans = split_missing_scenes(
+        timecodes,
+        {pair + pad_samples: cut + pad_samples for pair, cut in cuts.items()},
+    )
     if pad_samples:
         # the target starts before the source: its first samples are missing too
         missing_scenes.insert(0, (0, pad_samples))
