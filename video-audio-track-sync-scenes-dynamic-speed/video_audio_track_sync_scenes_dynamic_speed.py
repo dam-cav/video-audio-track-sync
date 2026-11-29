@@ -6,7 +6,6 @@ import itertools
 import os
 import re
 import shutil
-import statistics
 import subprocess
 import sys
 import webbrowser
@@ -17,6 +16,13 @@ from PIL import Image
 
 # Lets "python script.py" find the common package; PyInstaller bundles it anyway.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from common.speeds import (
+    GAP_SPEED_FACTOR,
+    MIN_GAP_S,
+    end_speed,
+    is_missing_scene,
+    typical_speed,
+)
 from common.twins import (
     IMAGE_HASHES,
     add_manual_twins,
@@ -198,39 +204,10 @@ def stretched_length(timecodes, source_length, min_gap=0):
     """Samples of the stretched audio when the speed of the last pairs goes on
     until the end of the source, source_length samples long.
 
-    The speed is measured from the last pair back to the first one with no missing
-    scene in between (see is_missing_scene): over a few seconds only, the frame
-    timing of two pairs alone would put it off by several per mille, minutes of
-    tail would drift by more than a second."""
-    typical = typical_speed(timecodes)
-    first = len(timecodes) - 1
-    while first > 0 and not is_missing_scene(
-        timecodes[first - 1], timecodes[first], typical, min_gap
-    ):
-        first -= 1
-    (source, target), (last_source, last_target) = timecodes[first], timecodes[-1]
-    speed = (
-        (last_target - target) / (last_source - source)
-        if first < len(timecodes) - 1
-        else typical
-    )
+    See end_speed for the speed."""
+    last_source, last_target = timecodes[-1]
+    speed = end_speed(timecodes, min_gap)
     return round(last_target + (source_length - last_source) * speed)
-
-
-# a segment this much faster than the typical speed of the pairs is a target
-# scene the source lacks, not a speed change: real speed changes between two
-# versions are a few percent at most
-GAP_SPEED_FACTOR = 1.15
-# and at least this much (s) longer in the target: shorter ones are the pairs'
-# timing error on short segments
-MIN_GAP_S = 0.5
-
-
-def typical_speed(pairs):
-    """Median speed (target / source time) of the segments between (source,
-    target) pairs."""
-    speeds = [(t2 - t1) / (s2 - s1) for (s1, t1), (s2, t2) in itertools.pairwise(pairs)]
-    return statistics.median(speeds) if speeds else 1
 
 
 # frames per second looked at where the source may cut, around a missing scene
@@ -343,16 +320,6 @@ def source_cuts(twins, source_frame_infos, target_frame_infos, sample_source):
         if cut is not None and disagreeing(cut) < len(afters):
             cuts[int(source_frame_infos[second["main"]]["audio_sample"])] = cut
     return cuts
-
-
-def is_missing_scene(pair, next_pair, typical, min_gap):
-    """Whether the target has a scene the source lacks between two (source, target)
-    pairs: the segment is GAP_SPEED_FACTOR faster than the typical speed and at
-    least min_gap samples longer in the target."""
-    (source, target), (next_source, next_target) = pair, next_pair
-    speed = (next_target - target) / (next_source - source)
-    extra = (next_target - target) - (next_source - source) * typical
-    return speed > typical * GAP_SPEED_FACTOR and extra >= min_gap
 
 
 def split_missing_scenes(timecodes, cuts=None, min_gap=0):
