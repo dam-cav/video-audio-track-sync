@@ -199,8 +199,10 @@ def split_missing_scenes(timecodes):
     source lacks. Where the source cuts inside the segment is unknown: it holds
     the end of the scene before the gap and the start of the one after it. So the
     whole source segment plays twice at the speed of the previous segment: once
-    from the first pair, once ending on the next pair (shortened if the two would
-    overlap), and the target in between is missing. rubberband cannot jump over a
+    from the first pair, once ending on the next pair, and the target in between
+    is missing. When the target between the two plays would be shorter than the
+    segment, the second play would follow the first almost at once: the segment
+    plays once only, from the first pair. rubberband cannot jump over a
     gap (it maps whole chunks of a few hundred samples and drops a pair in the same
     chunk as the next one), so the timecodes are cut there into parts stretched
     one by one. Returns the parts, lists of [source, target] pairs, the missing
@@ -216,18 +218,14 @@ def split_missing_scenes(timecodes):
         if speed > 1.5:
             source_part_end = round((next_source - source) * previous_speed + target)
             parts[-1].append([next_source, source_part_end])
-            # the repeat starts where the first play ends at the latest
-            repeat_source = max(
-                source,
-                next_source - round((next_target - source_part_end) / previous_speed),
-            )
-            repeat_start = next_target - round(
-                (next_source - repeat_source) * previous_speed
-            )
-            if repeat_start > source_part_end:
+            repeat_start = next_target - (source_part_end - target)
+            if repeat_start - source_part_end >= source_part_end - target:
                 missing.append((source_part_end, repeat_start))
-            repeated.append((target, next_target))
-            parts.append([[repeat_source, repeat_start], [next_source, next_target]])
+                repeated.append((target, next_target))
+                parts.append([[source, repeat_start], [next_source, next_target]])
+            else:
+                missing.append((source_part_end, next_target))
+                parts.append([[next_source, next_target]])
         else:
             previous_speed = speed
             parts[-1].append([next_source, next_target])

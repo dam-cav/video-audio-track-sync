@@ -421,12 +421,15 @@ def test_split_missing_scenes_with_a_short_source_part():
     assert missing == [(101, 899)]
 
 
-def test_split_missing_scenes_shortens_a_repeat_that_would_overlap():
-    # 1.6x: the first play ends at 200, the repeat may only use the last 60
-    parts, missing, _ = audio.split_missing_scenes([[0, 0], [100, 100], [200, 260]])
+def test_split_missing_scenes_plays_once_when_the_gap_is_short():
+    # 100 of source, 160 of target: the second play would start 60 after the first
+    parts, missing, repeated = audio.split_missing_scenes(
+        [[0, 0], [100, 100], [200, 260]]
+    )
 
-    assert parts == [[[0, 0], [100, 100], [200, 200]], [[140, 200], [200, 260]]]
-    assert missing == []
+    assert parts == [[[0, 0], [100, 100], [200, 200]], [[200, 260]]]
+    assert missing == [(200, 260)]
+    assert repeated == []
 
 
 def test_split_missing_scenes_without_missing_scenes_gives_one_part():
