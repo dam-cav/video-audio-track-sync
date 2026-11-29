@@ -741,6 +741,21 @@ def test_measure_offset_without_shared_sounds_finds_nothing():
     assert audio.measure_offset(source, target, 8000) is None
 
 
+def test_measure_offset_ignores_chance_matches():
+    import numpy as np
+
+    source, target = dubbed_pair(0.5)
+    rng = np.random.default_rng(3)
+    # every fourth 8 s stretch matches the target strongly at some other lag,
+    # as a sound repeated elsewhere or two that happen to look alike
+    for start in range(0, 112 * 8000, 32 * 8000):
+        lag = int(rng.uniform(-1.2, 1.2) * 8000)
+        stretch = slice(start, start + 8 * 8000)
+        source[stretch] = np.roll(target, lag)[stretch]
+
+    assert audio.measure_offset(source, target, 8000) == pytest.approx(0.5, abs=0.001)
+
+
 def test_measure_offset_skips_the_missing_scenes():
     source, target = dubbed_pair(0.5)
     # the second half is a missing scene with other content in the source

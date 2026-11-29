@@ -305,17 +305,22 @@ def sync_audio_command(ffmpeg, path):
     ]  # fmt: skip
 
 
-def measure_offset(source, target, rate, missing=(), window=8, max_lag=1.5):
+def measure_offset(source, target, rate, missing=(), window=6, step=2, max_lag=1.5):
     """How many seconds the source audio is late compared to the target audio.
 
-    Both arrays are on the timeline of the target. Each window of the source is
-    searched in the target within max_lag; windows touching the missing (start,
-    end) spans, in seconds, are skipped. Returns None unless at least 5 windows
-    match clearly and agree within 0.1 s.
+    Both arrays are on the timeline of the target. Windows of the source, every
+    step seconds, are searched in the target within max_lag; windows touching the
+    missing (start, end) spans, in seconds, are skipped. The windows of sounds the
+    two share agree on one lag, while chance matches between unrelated sounds
+    scatter: the answer is the lag that most windows agree on within
+    OFFSET_AGREEMENT_S, if they are at least 6 and at least half of the windows
+    that matched. Otherwise None.
     """
     win, lag = int(window * rate), int(max_lag * rate)
     offsets = []
-    for start in range(lag, min(len(source), len(target)) - win - lag, win):
+    for start in range(
+        lag, min(len(source), len(target)) - win - lag, int(step * rate)
+    ):
         if any(
             start - lag < end * rate and start + win + lag > begin * rate
             for begin, end in missing
@@ -336,11 +341,20 @@ def measure_offset(source, target, rate, missing=(), window=8, max_lag=1.5):
         # weaker peaks are chance matches between unrelated sounds
         if normalized[best] >= 0.08:
             offsets.append((lag - best) / rate)
-    if len(offsets) < 5:
+    if not offsets:
         return None
-    low, median, high = np.percentile(offsets, [25, 50, 75])
-    return float(median) if high - low <= 0.1 else None
+    offsets = np.array(offsets)
+    near = np.abs(offsets[:, None] - offsets[None, :]) <= OFFSET_AGREEMENT_S
+    # a strong match does not count more: the same sound repeated elsewhere
+    # matches strongly at the wrong lag
+    agreeing = near[np.argmax(near.sum(axis=1))]
+    if agreeing.sum() < 6 or agreeing.sum() < len(offsets) / 2:
+        return None
+    return float(np.median(offsets[agreeing]))
 
+
+# how close (s) the lags of two windows must be to agree on an offset
+OFFSET_AGREEMENT_S = 0.04
 
 # offsets below this (s) are measuring noise and cannot be heard
 OFFSET_WARNING_S = 0.08
