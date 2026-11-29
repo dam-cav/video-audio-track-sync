@@ -354,7 +354,7 @@ def measure_offset(source, target, rate, missing=(), window=6, step=2, max_lag=1
 
 
 # how close (s) the lags of two windows must be to agree on an offset
-OFFSET_AGREEMENT_S = 0.04
+OFFSET_AGREEMENT_S = 0.08
 
 # offsets below this (s) are measuring noise and cannot be heard
 OFFSET_WARNING_S = 0.08
