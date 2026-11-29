@@ -109,6 +109,12 @@ def capture_frame_info(
     return frame_info
 
 
+# ffmpeg decodes the packets one after the other whatever their timestamps; this
+# inserts silence where the timestamps jump forward by more than 0.1 s (recordings
+# with lost packets), or the audio after the hole would come early
+FILL_TIMESTAMP_HOLES = "aresample=async=1"
+
+
 def stretch_filter(speed):
     """ffmpeg filter that changes the audio speed, keeping stereo channels together."""
     return f"rubberband=tempo={speed}:channels=together"
@@ -128,14 +134,14 @@ def sync_command(
         return [
             ffmpeg, "-i", source_path,
             "-filter_complex",
-            f"[0:a]{stretch_filter(speed)}[a1]; "
+            f"[0:a]{FILL_TIMESTAMP_HOLES},{stretch_filter(speed)}[a1]; "
             + f"[a1]{delay_filter(start_delta)}{end_filter}[aout]",
             "-map", "[aout]", *codec_args, output_path,
         ]  # fmt: skip
     return [
         ffmpeg, "-i", source_path,
         "-filter_complex",
-        f"[0:a]{stretch_filter(speed)}{end_filter}[a1]",
+        f"[0:a]{FILL_TIMESTAMP_HOLES},{stretch_filter(speed)}{end_filter}[a1]",
         "-map", "[a1]", "-ss", f"{abs(start_delta)}ms",
         *codec_args, output_path,
     ]  # fmt: skip

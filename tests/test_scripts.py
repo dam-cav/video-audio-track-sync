@@ -1109,6 +1109,31 @@ def test_sync_command_moves_the_audio_by_the_start_delta(tmp_path, start_delta):
     assert beep == pytest.approx(1 + start_delta / 1000, abs=0.02)
 
 
+def test_sync_command_fills_holes_in_the_timestamps(tmp_path):
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    # a beep at 2 s, with the packets from 1 s to 1.5 s lost: the timestamps jump
+    source = tmp_path / "source.mkv"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi",
+            "-i", "aevalsrc='if(between(t,2,2.1),sin(2*PI*1000*t),0)':s=48000:d=3",
+            "-af", "aselect='not(between(t,1,1.5))'", "-c:a", "pcm_s16le", str(source),
+        ],
+        check=True,
+    )  # fmt: skip
+    output = tmp_path / "output.wav"
+
+    command = fixed.sync_command("ffmpeg", str(source), 1, 0, "", [], str(output))
+    subprocess.run(["ffmpeg", "-loglevel", "error", *command[1:]], check=True)
+
+    raw = subprocess.check_output(
+        ["ffmpeg", "-loglevel", "error", "-i", str(output), "-f", "f32le", "-"]
+    )
+    samples = np.frombuffer(raw, np.float32)
+    assert np.argmax(np.abs(samples) > 0.1) / 48000 == pytest.approx(2, abs=0.02)
+
+
 def answers(monkeypatch, *replies):
     replies = iter(replies)
     monkeypatch.setattr("builtins.input", lambda prompt: next(replies))
