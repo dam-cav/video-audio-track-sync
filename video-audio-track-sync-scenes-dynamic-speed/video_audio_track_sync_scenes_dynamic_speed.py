@@ -6,6 +6,7 @@ import itertools
 import os
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import webbrowser
@@ -192,6 +193,19 @@ def stretched_length(timecodes, source_length):
     return round(last_target + (source_length - last_source) * speed)
 
 
+# a segment this much faster than the typical speed of the pairs is a target
+# scene the source lacks, not a speed change: real speed changes between two
+# versions are a few percent at most
+GAP_SPEED_FACTOR = 1.15
+
+
+def typical_speed(pairs):
+    """Median speed (target / source time) of the segments between (source,
+    target) pairs."""
+    speeds = [(t2 - t1) / (s2 - s1) for (s1, t1), (s2, t2) in itertools.pairwise(pairs)]
+    return statistics.median(speeds) if speeds else 1
+
+
 # frames per second looked at where the source may cut, around a missing scene
 CUT_SEARCH_FPS = 5
 
@@ -239,6 +253,15 @@ def source_cuts(twins, source_frame_infos, target_frame_infos, sample_source):
     goes with that side. The cut is where the last run of frames of the side after
     the gap starts. Returns {audio sample of the next pair: audio sample of the cut}.
     """
+    typical = typical_speed(
+        [
+            (
+                source_frame_infos[t["main"]]["pts_s"],
+                target_frame_infos[t["twin"]]["pts_s"],
+            )
+            for t in twins
+        ]
+    )
     cuts = {}
     for first, second in itertools.pairwise(twins):
         source_start = source_frame_infos[first["main"]]["pts_s"]
@@ -247,8 +270,8 @@ def source_cuts(twins, source_frame_infos, target_frame_infos, sample_source):
         end = target_frame_infos[second["twin"]]["pts_s"]
         span = source_end - source_start
         # only around missing scenes too short to repeat the segment around
-        # (see split_missing_scenes; 3x at a speed of 1, a little more for margin)
-        if not 1.5 < (end - start) / span < 3.5:
+        # (see split_missing_scenes: 3x the typical speed, a little more for margin)
+        if not typical * GAP_SPEED_FACTOR < (end - start) / span < 3.5 * typical:
             continue
         targets = [
             f
@@ -285,8 +308,8 @@ def source_cuts(twins, source_frame_infos, target_frame_infos, sample_source):
 def split_missing_scenes(timecodes, cuts=None):
     """Find the target scenes that have no source counterpart.
 
-    A segment that needs a speedup above 1.5 means the target has a scene the
-    source lacks. Where the source cuts inside the segment is unknown: it holds
+    A segment GAP_SPEED_FACTOR faster than the typical speed means the target has
+    a scene the source lacks. Where the source cuts inside the segment is unknown: it holds
     the end of the scene before the gap and the start of the one after it. So the
     whole source segment plays twice at the speed of the previous segment: once
     from the first pair, once ending on the next pair, and the target in between
@@ -305,10 +328,11 @@ def split_missing_scenes(timecodes, cuts=None):
     cuts = cuts or {}
     parts = [[list(timecodes[0])]]
     missing, repeated = [], []
-    previous_speed = 1
+    typical = typical_speed(timecodes)
+    previous_speed = typical
     for (source, target), (next_source, next_target) in itertools.pairwise(timecodes):
         speed = (next_target - target) / (next_source - source)
-        if speed > 1.5:
+        if speed > typical * GAP_SPEED_FACTOR:
             source_part_end = round((next_source - source) * previous_speed + target)
             parts[-1].append([next_source, source_part_end])
             repeat_start = next_target - (source_part_end - target)

@@ -460,30 +460,39 @@ def block_hash(block):
 
 
 def cut_case(sampled_blocks, target_end=14):
-    """Pairs at source 0 s -> target 0 s and source 6 s -> target target_end s;
-    target scene changes: shots 0, 1, 2 just after the first pair, 3-6 up to the
-    next one. The source frames in between, one a second, show the given shots."""
+    """Pairs at 0 -> 0 s and 10 -> 10 s, then 20 -> 20 s and 26 -> 20 + target_end s
+    around a gap; target scene changes after 20 s: shots 0, 1, 2 just after the
+    pair, 3-6 up to the next one. The source frames in between, one a second,
+    show the given shots."""
+    hashes = [block_hash(7), block_hash(7), block_hash(0), block_hash(6)]
     source = [
-        {"scene_frame_index": 0, "pts_s": 0, "audio_sample": 0, "hash": block_hash(0)},
-        {
-            "scene_frame_index": 1,
-            "pts_s": 6,
-            "audio_sample": 6000,
-            "hash": block_hash(6),
-        },
+        {"scene_frame_index": i, "pts_s": t, "audio_sample": t * 1000, "hash": h}
+        for i, (t, h) in enumerate(zip([0, 10, 20, 26], hashes))
     ]
     times = [0, 2, 6, 8, 10, 12, 14]
     target = [
-        {"scene_frame_index": i, "pts_s": t * target_end / 14, "hash": block_hash(i)}
+        {"scene_frame_index": 0, "pts_s": 0, "hash": block_hash(7)},
+        {"scene_frame_index": 1, "pts_s": 10, "hash": block_hash(7)},
+    ] + [
+        {
+            "scene_frame_index": 2 + i,
+            "pts_s": 20 + t * target_end / 14,
+            "hash": block_hash(i),
+        }
         for i, t in enumerate(times)
     ]
-    twins = [{"main": 0, "twin": 0}, {"main": 1, "twin": 6}]
-    frames = [(1000 * i, block_hash(b)) for i, b in enumerate(sampled_blocks)]
+    twins = [
+        {"main": 0, "twin": 0},
+        {"main": 1, "twin": 1},
+        {"main": 2, "twin": 2},
+        {"main": 3, "twin": 8},
+    ]
+    frames = [(20000 + 1000 * i, block_hash(b)) for i, b in enumerate(sampled_blocks)]
     return audio.source_cuts(twins, source, target, lambda start, end: frames)
 
 
 def test_source_cuts_finds_where_the_source_cuts():
-    assert cut_case([0, 0, 1, 1, 5, 5, 6]) == {6000: 4000}
+    assert cut_case([0, 0, 1, 1, 5, 5, 6]) == {26000: 24000}
 
 
 def test_source_cuts_without_frames_of_the_scene_after_the_gap():
@@ -492,7 +501,7 @@ def test_source_cuts_without_frames_of_the_scene_after_the_gap():
 
 def test_source_cuts_takes_the_last_run_after_the_gap():
     # a frame like the scene after the gap, then the scene before it again
-    assert cut_case([0, 5, 1, 1, 7, 5, 6]) == {6000: 5000}
+    assert cut_case([0, 5, 1, 1, 7, 5, 6]) == {26000: 25000}
 
 
 def test_source_cuts_leaves_long_gaps_to_the_repeat():
@@ -518,6 +527,24 @@ def test_sample_frames_hashes_frames_at_their_audio_samples(tmp_path):
     # 2 s at 5 frames a second, from 1 s of video = 0.5 s into the audio
     assert [sample for sample, _ in frames] == [24000 + 9600 * i for i in range(10)]
     assert not (tmp_path / "cut").exists()
+
+
+def test_split_missing_scenes_finds_a_gap_just_above_the_typical_speed():
+    # 1.3x between pairs that are otherwise at 1x: 30 of target are missing
+    _, missing, _ = audio.split_missing_scenes(
+        [[0, 0], [100, 100], [200, 200], [300, 330], [400, 430]]
+    )
+
+    assert missing == [(300, 330)]
+
+
+def test_split_missing_scenes_follows_a_source_faster_overall():
+    # every segment at 1.04x, one at 1.15x: a speed change, not a missing scene
+    _, missing, _ = audio.split_missing_scenes(
+        [[0, 0], [100, 104], [200, 208], [300, 323], [400, 427]]
+    )
+
+    assert missing == []
 
 
 def test_split_missing_scenes_without_missing_scenes_gives_one_part():

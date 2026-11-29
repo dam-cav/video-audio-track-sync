@@ -53,7 +53,7 @@ video_audio_track_sync_scenes_dynamic_speed -sp source.mkv -tp target.mkv
 
 `-ih` picks how frames are compared (`average8` by default). `dhash16` finds more matching frames and copes better with changes in brightness, contrast or black borders between the two versions.
 
-Target scenes that the source lacks, including a target that starts before the source, are silent by default; `-ms target` fills them with the audio of the target instead, brought to the loudness of the source audio.
+A stretch between two pairs that is more than 15% longer in the target than the typical ratio of the episode is taken as a target scene the source lacks. Those scenes, including a target that starts before the source, are silent by default; `-ms target` fills them with the audio of the target instead, brought to the loudness of the source audio.
 
 The frame pairs do not tell where the source cuts between the last pair before such a scene and the first one after it. When the missing scene is long enough, that piece of source audio plays twice: right after the first pair and again ending on the second; one of the two is in the right place, the other may hold a few words early or late around the cut. When it is too short for that, the script looks at the source frames in that piece, five a second, and splits it where they start to look like the scene after the gap.
 
