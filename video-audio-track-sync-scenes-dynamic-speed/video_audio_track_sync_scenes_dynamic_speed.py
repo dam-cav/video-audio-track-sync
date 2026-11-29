@@ -197,6 +197,9 @@ def stretched_length(timecodes, source_length):
 # scene the source lacks, not a speed change: real speed changes between two
 # versions are a few percent at most
 GAP_SPEED_FACTOR = 1.15
+# and at least this much (s) longer in the target: shorter ones are the pairs'
+# timing error on short segments
+MIN_GAP_S = 0.5
 
 
 def typical_speed(pairs):
@@ -214,7 +217,7 @@ def sample_frames(
     ffmpeg, path, start, end, folder, mogrify, hash_name, audio_start, audio_hz
 ):
     """Hashes of the frames from start to end seconds, CUT_SEARCH_FPS a second, as
-    (audio sample, hash) pairs; mogrify, if given, trims their black borders."""
+    (seconds, audio sample, hash); mogrify, if given, trims their black borders."""
     os.makedirs(folder, exist_ok=True)
     subprocess.run(
         [
@@ -232,6 +235,7 @@ def sample_frames(
         seconds = start + index / CUT_SEARCH_FPS
         frames.append(
             (
+                seconds,
                 round((seconds - audio_start) * audio_hz),
                 image_hash(Image.open(image_path), hash_name),
             )
@@ -247,11 +251,13 @@ def source_cuts(twins, source_frame_infos, target_frame_infos, sample_source):
 
     Between two such pairs the source holds the end of the scene before the cut
     and the start of the one after it, up to the next pair. sample_source(start,
-    end) gives (audio sample, hash) of source frames between two times in seconds:
-    each frame that looks clearly closer (by a tenth of the hash bits) to the
-    target scene changes just after the first pair, or just before the next one,
-    goes with that side. The cut is where the last run of frames of the side after
-    the gap starts. Returns {audio sample of the next pair: audio sample of the cut}.
+    end) gives (seconds, audio sample, hash) of source frames between two times in
+    seconds. At the typical speed, a frame before the cut belongs in the target
+    shot that runs that long after the first pair, a frame after it in the shot
+    that runs that long before the next pair: the frame goes with the side whose
+    shot looks clearly closer (by a tenth of the hash bits). The cut is where the
+    last run of frames of the side after the gap starts. Returns {audio sample of
+    the next pair: audio sample of the cut}.
     """
     typical = typical_speed(
         [
@@ -278,18 +284,24 @@ def source_cuts(twins, source_frame_infos, target_frame_infos, sample_source):
             for f in target_frame_infos[first["twin"] : second["twin"] + 1]
             if f["hash"] is not None
         ]
-        before = [f["hash"] for f in targets if f["pts_s"] <= start + span]
-        after = [f["hash"] for f in targets if f["pts_s"] >= end - span]
-        if not before or not after:
-            continue
+
+        def shot_at(seconds, targets=targets):
+            # the target scene change last before a time, a frame of slack
+            shown = [f for f in targets if f["pts_s"] <= seconds + 0.05]
+            return shown[-1] if shown else None
+
         frames = sample_source(source_start, source_end)
         if not frames:
             continue
-        margin = frames[0][1].hash.size / 10
+        margin = frames[0][2].hash.size / 10
         sides = []
-        for sample, frame_hash in frames:
-            to_before = min(frame_hash - h for h in before)
-            to_after = min(frame_hash - h for h in after)
+        for seconds, sample, frame_hash in frames:
+            shot_before = shot_at(start + (seconds - source_start) * typical)
+            shot_after = shot_at(end - (source_end - seconds) * typical)
+            if shot_before is None or shot_after is None or shot_before is shot_after:
+                continue
+            to_before = frame_hash - shot_before["hash"]
+            to_after = frame_hash - shot_after["hash"]
             if to_after < to_before - margin:
                 sides.append((sample, "after"))
             elif to_before < to_after - margin:
@@ -305,11 +317,11 @@ def source_cuts(twins, source_frame_infos, target_frame_infos, sample_source):
     return cuts
 
 
-def split_missing_scenes(timecodes, cuts=None):
+def split_missing_scenes(timecodes, cuts=None, min_gap=0):
     """Find the target scenes that have no source counterpart.
 
-    A segment GAP_SPEED_FACTOR faster than the typical speed means the target has
-    a scene the source lacks. Where the source cuts inside the segment is unknown: it holds
+    A segment GAP_SPEED_FACTOR faster than the typical speed, and at least min_gap
+    samples longer in the target, means the target has a scene the source lacks. Where the source cuts inside the segment is unknown: it holds
     the end of the scene before the gap and the start of the one after it. So the
     whole source segment plays twice at the speed of the previous segment: once
     from the first pair, once ending on the next pair, and the target in between
@@ -332,7 +344,8 @@ def split_missing_scenes(timecodes, cuts=None):
     previous_speed = typical
     for (source, target), (next_source, next_target) in itertools.pairwise(timecodes):
         speed = (next_target - target) / (next_source - source)
-        if speed > typical * GAP_SPEED_FACTOR:
+        extra = (next_target - target) - (next_source - source) * typical
+        if speed > typical * GAP_SPEED_FACTOR and extra >= min_gap:
             source_part_end = round((next_source - source) * previous_speed + target)
             parts[-1].append([next_source, source_part_end])
             repeat_start = next_target - (source_part_end - target)
@@ -924,6 +937,7 @@ def main():
     parts, missing_scenes, repeated_spans = split_missing_scenes(
         timecodes,
         {pair + pad_samples: cut + pad_samples for pair, cut in cuts.items()},
+        round(MIN_GAP_S * source_audio_hz),
     )
     if pad_samples:
         # the target starts before the source: its first samples are missing too

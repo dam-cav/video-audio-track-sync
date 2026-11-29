@@ -487,7 +487,9 @@ def cut_case(sampled_blocks, target_end=14):
         {"main": 2, "twin": 2},
         {"main": 3, "twin": 8},
     ]
-    frames = [(20000 + 1000 * i, block_hash(b)) for i, b in enumerate(sampled_blocks)]
+    frames = [
+        (20 + i, 20000 + 1000 * i, block_hash(b)) for i, b in enumerate(sampled_blocks)
+    ]
     return audio.source_cuts(twins, source, target, lambda start, end: frames)
 
 
@@ -525,7 +527,10 @@ def test_sample_frames_hashes_frames_at_their_audio_samples(tmp_path):
     )
 
     # 2 s at 5 frames a second, from 1 s of video = 0.5 s into the audio
-    assert [sample for sample, _ in frames] == [24000 + 9600 * i for i in range(10)]
+    assert [seconds for seconds, _, _ in frames] == pytest.approx(
+        [1 + 0.2 * i for i in range(10)]
+    )
+    assert [sample for _, sample, _ in frames] == [24000 + 9600 * i for i in range(10)]
     assert not (tmp_path / "cut").exists()
 
 
@@ -542,6 +547,14 @@ def test_split_missing_scenes_follows_a_source_faster_overall():
     # every segment at 1.04x, one at 1.15x: a speed change, not a missing scene
     _, missing, _ = audio.split_missing_scenes(
         [[0, 0], [100, 104], [200, 208], [300, 323], [400, 427]]
+    )
+
+    assert missing == []
+
+
+def test_split_missing_scenes_ignores_gaps_shorter_than_the_minimum():
+    _, missing, _ = audio.split_missing_scenes(
+        [[0, 0], [100, 100], [200, 200], [300, 330], [400, 430]], min_gap=40
     )
 
     assert missing == []
