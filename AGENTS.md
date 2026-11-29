@@ -78,6 +78,10 @@ House rules. They override any default behaviour of the agent.
 - The dynamic audio script drives rubberband through `--timemap`: a text file with one
   `source_sample target_sample` pair per line, in samples at the source audio rate, both
   columns strictly increasing. The subtitle script uses the same pairs in milliseconds.
+- rubberband cannot jump over a target scene missing from the source: it maps whole chunks of
+  a few hundred samples and drops a pair in the same chunk as the next one (`mapPeaks`, still
+  so in 4.0), stretching the audio before the gap over it. The parts between missing scenes
+  are stretched one by one and joined with ffmpeg; never put two pairs that close.
 - Audio goes through one lossy encoding only, at the end, chosen by `output_audio_format` from
   the source (Opus at 1.25x its bit rate, FLAC if lossless); intermediate files are 32-bit float
   WAV. libopus only accepts 48/24/16/12/8 kHz and a limited set of channel layouts: hence the

@@ -399,23 +399,154 @@ def test_stretch_filter_keeps_stereo_channels_together(tmp_path):
 
 
 def test_split_missing_scenes_keeps_the_previous_speed_and_marks_the_rest():
-    timecodes, missing = audio.split_missing_scenes(
+    parts, missing = audio.split_missing_scenes(
         [[0, 0], [100, 125], [200, 1000], [300, 1125], [400, 3000]]
     )
 
     # 100 -> 200 needs 8.75x: the source keeps 1.25x until 250, 250-1000 is missing;
     # 300 -> 400 needs 18.75x: again 1.25x until 1250, 1250-3000 is missing
-    assert timecodes == [
-        [0, 0], [100, 125], [199, 250], [200, 1000], [300, 1125], [399, 1250], [400, 3000],
-    ]  # fmt: skip
+    assert parts == [
+        [[0, 0], [100, 125], [200, 250]],
+        [[200, 1000], [300, 1125], [400, 1250]],
+        [[400, 3000]],
+    ]
     assert missing == [(250, 1000), (1250, 3000)]
 
 
-def test_split_missing_scenes_without_room_for_a_pair_marks_the_whole_segment():
-    timecodes, missing = audio.split_missing_scenes([[0, 0], [100, 100], [101, 900]])
+def test_split_missing_scenes_with_a_short_source_part():
+    parts, missing = audio.split_missing_scenes([[0, 0], [100, 100], [101, 900]])
 
-    assert timecodes == [[0, 0], [100, 100], [101, 900]]
-    assert missing == [(100, 900)]
+    assert parts == [[[0, 0], [100, 100], [101, 101]], [[101, 900]]]
+    assert missing == [(101, 900)]
+
+
+def test_split_missing_scenes_without_missing_scenes_gives_one_part():
+    parts, missing = audio.split_missing_scenes([[0, 1], [100, 110], [200, 220]])
+
+    assert parts == [[[0, 1], [100, 110], [200, 220]]]
+    assert missing == []
+
+
+def test_plan_parts_sets_where_each_part_goes():
+    parts = [
+        [[0, 0], [100, 125], [200, 250]],
+        [[200, 1000], [300, 1125], [400, 1250]],
+        [[400, 3000]],
+    ]
+
+    # the end of each part is set by the ratio, the last one ends at 3125
+    assert audio.plan_parts(parts, 500, 3125) == [
+        (0, 200, 0, 1.25, [[0, 0], [100, 125]]),
+        (200, 400, 1000, 1.25, [[0, 0], [100, 125]]),
+        (400, 500, 3000, 1.25, [[0, 0]]),
+    ]
+
+
+def test_parts_stretch_the_source_exactly_around_a_missing_scene(tmp_path):
+    import numpy as np
+
+    if not shutil.which("ffmpeg") or not shutil.which("rubberband"):
+        pytest.skip("ffmpeg/rubberband not installed")
+    rate = 48000
+    source = tmp_path / "source.wav"
+    # a sweep: its frequency tells which second of the source is playing
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi",
+            "-i", f"aevalsrc='0.5*sin(2*PI*(200*t+90*t*t))':s={rate}:d=10",
+            "-c:a", "pcm_f32le", str(source),
+        ],
+        check=True,
+    )  # fmt: skip
+    # 1.1x until 5 s of the source, then 2.5 s of the target are missing from it,
+    # then 1x: the source part before the gap must end at 5.5 s, not be stretched
+    # over the gap
+    timecodes = [
+        [0, 0], [120000, 132000], [200000, 220000], [240000, 360000], [360000, 480000],
+    ]  # fmt: skip
+    parts, missing = audio.split_missing_scenes(timecodes)
+    assert missing == [(264000, 360000)]
+    plans = audio.plan_parts(
+        parts, 10 * rate, audio.stretched_length(timecodes, 10 * rate)
+    )
+
+    paths, starts = [], []
+    for number, (start, end, target_start, ratio, timemap) in enumerate(plans):
+        sliced, timemap_path = tmp_path / f"{number}.wav", tmp_path / f"{number}.txt"
+        stretched = tmp_path / f"{number}.stretched.wav"
+        audio.write_timemap(timemap_path, timemap)
+        for command in (
+            audio.slice_command("ffmpeg", str(source), start, end, str(sliced)),
+            audio.rubberband_command(
+                "rubberband", str(timemap_path), ratio, str(sliced), str(stretched)
+            ),
+        ):
+            subprocess.run(command, check=True, capture_output=True)
+        paths.append(str(stretched))
+        starts.append(target_start)
+    output = tmp_path / "output.wav"
+    subprocess.run(
+        audio.join_command("ffmpeg", paths, starts, str(output)),
+        check=True,
+        capture_output=True,
+    )
+
+    raw = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-i",
+            str(output),
+            "-ac",
+            "1",
+            "-f",
+            "f32le",
+            "-",
+        ]
+    )
+    samples = np.frombuffer(raw, np.float32)
+
+    def source_second(output_second):
+        # 2048 samples centred on output_second
+        window = samples[int(output_second * rate) - 1024 :][:2048] * np.hanning(2048)
+        spectrum = np.abs(np.fft.rfft(window, 1 << 16))
+        return (np.argmax(spectrum) * rate / (1 << 16) - 200) / 180
+
+    played = [source_second(t) for t in (2, 4, 5.3, 8, 11)]
+    expected = [2 / 1.1, 4 / 1.1, 5.3 / 1.1, 5.5, 8.5]
+    assert played == pytest.approx(expected, abs=0.03)
+    assert len(samples) == pytest.approx(12.5 * rate, abs=0.01 * rate)
+
+
+def test_join_command_puts_each_file_at_its_start(tmp_path):
+    import numpy as np
+
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    beep = tmp_path / "beep.wav"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error", "-f", "lavfi",
+            "-i", "sine=f=1000:d=0.2:r=48000", "-c:a", "pcm_f32le", str(beep),
+        ],
+        check=True,
+    )  # fmt: skip
+    output = tmp_path / "output.wav"
+
+    subprocess.run(
+        audio.join_command("ffmpeg", [str(beep)] * 2, [24000, 96000], str(output)),
+        check=True,
+        capture_output=True,
+    )
+
+    raw = subprocess.check_output(
+        ["ffmpeg", "-loglevel", "error", "-i", str(output), "-f", "f32le", "-"]
+    )
+    loud = np.abs(np.frombuffer(raw, np.float32)) > 0.1
+    rises = np.flatnonzero(loud[1:] & ~loud[:-1]) / 48000
+    starts = [t for i, t in enumerate(rises) if i == 0 or t - rises[i - 1] > 0.1]
+    assert starts == pytest.approx([0.5, 2.0], abs=0.002)
 
 
 def fill_missing_scenes(tmp_path, fill, gain_db=0):

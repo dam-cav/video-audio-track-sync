@@ -2,6 +2,7 @@
 # target - wrong language right timing
 
 import argparse
+import itertools
 import os
 import re
 import shutil
@@ -196,29 +197,71 @@ def split_missing_scenes(timecodes):
 
     A segment that needs a speedup above 1.5 means the target has a scene the
     source lacks: the source keeps the speed of the previous segment and the rest
-    of the target segment is missing. Returns the timecodes with the pairs that
-    end the source part and the missing spans as (start, end) target samples.
+    of the target segment is missing. rubberband cannot jump over it (it maps
+    whole chunks of a few hundred samples and drops a pair in the same chunk as
+    the next one), so the timecodes are cut there into parts stretched one by one.
+    Returns the parts, lists of [source, target] pairs, and the missing spans as
+    (start, end) target samples. Every part but the last ends with the pair of the
+    end of its source audio.
     """
-    timecodes = [list(pair) for pair in timecodes]
+    parts = [[list(timecodes[0])]]
     missing = []
     previous_speed = 1
-    index = 0
-    while index < len(timecodes) - 1:
-        (source, target), (next_source, next_target) = timecodes[index : index + 2]
+    for (source, target), (next_source, next_target) in itertools.pairwise(timecodes):
         speed = (next_target - target) / (next_source - source)
-        if speed > 1.5 and next_source - source < 2:
-            # no room for another pair: the whole target segment is missing
-            missing.append((target, next_target))
-            index += 1
-        elif speed > 1.5:
+        if speed > 1.5:
             source_part_end = round((next_source - source) * previous_speed + target)
-            timecodes.insert(index + 1, [next_source - 1, source_part_end])
+            parts[-1].append([next_source, source_part_end])
             missing.append((source_part_end, next_target))
-            index += 2
+            parts.append([[next_source, next_target]])
         else:
             previous_speed = speed
-            index += 1
-    return timecodes, missing
+            parts[-1].append([next_source, next_target])
+    return parts, missing
+
+
+def plan_parts(parts, source_length, stretched_samples):
+    """How to stretch each part: (source start, source end, target start, ratio,
+    timemap relative to the part).
+
+    The ratio sets where a part ends; the last one goes on to the end of the
+    source, source_length samples, and ends at stretched_samples.
+    """
+    plans = []
+    for index, part in enumerate(parts):
+        source_start, target_start = part[0]
+        if index == len(parts) - 1:
+            source_end, target_end, pairs = source_length, stretched_samples, part
+        else:
+            (source_end, target_end), pairs = part[-1], part[:-1]
+        ratio = (target_end - target_start) / (source_end - source_start)
+        timemap = [[s - source_start, t - target_start] for s, t in pairs]
+        plans.append((source_start, source_end, target_start, ratio, timemap))
+    return plans
+
+
+def slice_command(ffmpeg, path, start, end, output_path):
+    """Command that writes samples start to end of a WAV file to another one."""
+    return [
+        ffmpeg, "-y", "-i", path, "-af", f"atrim=start_sample={start}:end_sample={end}",
+        "-c:a", "pcm_f32le", "-rf64", "auto", output_path,
+    ]  # fmt: skip
+
+
+def join_command(ffmpeg, paths, starts, output_path):
+    """Command that puts each WAV file at its start sample of one WAV file,
+    silence in between."""
+    inputs = [arg for path in paths for arg in ("-i", path)]
+    graph = "".join(
+        f"[{index}:a]adelay=delays={start}S:all=1[d{index}];"
+        for index, start in enumerate(starts)
+    )
+    graph += "".join(f"[d{index}]" for index in range(len(paths)))
+    graph += f"amix=inputs={len(paths)}:normalize=0:duration=longest"
+    return [
+        ffmpeg, "-y", *inputs, "-filter_complex", graph,
+        "-c:a", "pcm_f32le", "-rf64", "auto", output_path,
+    ]  # fmt: skip
 
 
 def inside_missing_scenes(missing, hz):
@@ -499,7 +542,8 @@ def main():
     source_frames_folder = "SOURCE_FRAMES"
     target_frames_folder = "TARGET_FRAMES"
 
-    timemap_path = os.path.join(os.path.dirname(source_path), "timecodes.txt")
+    # one timemap per part between missing scenes: timecodes_1.txt, ...
+    timemap_prefix = os.path.join(os.path.dirname(source_path), "timecodes")
 
     # Create output folders if they don't exist
     os.makedirs(source_frames_folder, exist_ok=True)
@@ -707,12 +751,10 @@ def main():
 
     # no pair for the end: rubberband keeps the speed of the last pair, see the ratio
     end_pairs = timecodes[-2:]
-    timecodes, missing_scenes = split_missing_scenes(timecodes)
+    parts, missing_scenes = split_missing_scenes(timecodes)
     if pad_samples:
         # the target starts before the source: its first samples are missing too
         missing_scenes.insert(0, (0, pad_samples))
-
-    write_timemap(timemap_path, timecodes)
 
     # Print commands to run
     print(
@@ -730,30 +772,52 @@ def main():
     subprocess.run(ffmpeg_get_audio_command, check=True, stdin=subprocess.DEVNULL)
     print("--------------------------")
 
-    # The ratio sets the length of the output: the extracted audio, padding
-    # included, stretched at the speed of the last pair after it. The container
-    # duration can be longer than the audio, so it is measured on the audio itself.
+    # The stretched audio ends where the extracted audio, padding included, ends
+    # at the speed of the last pair. The container duration can be longer than
+    # the audio, so it is measured on the audio itself.
     source_samples = round(get_duration(extracted_path, ffprobe) * source_audio_hz)
     stretched_samples = stretched_length(end_pairs, source_samples)
     target_samples = round(target_duration * source_audio_hz)
-    timing_difference_from_matching_start = stretched_samples / source_samples
 
     output_path = f"{os.path.splitext(target_path)[0]}.{output_extension}"
     # the stretched audio still gets moved and filled by a last ffmpeg pass
     stretched_path = f"{os.path.splitext(target_path)[0]}.stretched.wav"
-    stretch_command = rubberband_command(
-        rubberband_script,
-        timemap_path,
-        timing_difference_from_matching_start,
-        extracted_path,
-        stretched_path,
-    )
-    print("--------------------------")
-    print(command_line(stretch_command))
-    print("--------------------------")
-
-    subprocess.run(stretch_command, check=True, stdin=subprocess.DEVNULL)
+    # each part between missing scenes is stretched on its own, then they are
+    # put in place on the target timeline
+    part_paths, part_starts = [], []
+    plans = plan_parts(parts, source_samples, stretched_samples)
+    for number, (source_start, source_end, target_start, ratio, timemap) in enumerate(
+        plans, 1
+    ):
+        part_timemap_path = f"{timemap_prefix}_{number}.txt"
+        write_timemap(part_timemap_path, timemap)
+        sliced_path = f"{extracted_path}.{number}.wav"
+        part_path = f"{stretched_path}.{number}.wav"
+        commands = [
+            slice_command(
+                ffmpeg_script, extracted_path, source_start, source_end, sliced_path
+            ),
+            rubberband_command(
+                rubberband_script, part_timemap_path, ratio, sliced_path, part_path
+            ),
+        ]
+        for command in commands:
+            print("--------------------------")
+            print(command_line(command))
+            print("--------------------------")
+            subprocess.run(command, check=True, stdin=subprocess.DEVNULL)
+        os.remove(sliced_path)
+        part_paths.append(part_path)
+        part_starts.append(target_start)
     os.remove(extracted_path)
+
+    join = join_command(ffmpeg_script, part_paths, part_starts, stretched_path)
+    print("--------------------------")
+    print(command_line(join))
+    print("--------------------------")
+    subprocess.run(join, check=True, stdin=subprocess.DEVNULL)
+    for part_path in part_paths:
+        os.remove(part_path)
     print("--------------------------")
 
     offset = 0
