@@ -14,6 +14,7 @@ from PIL import Image
 
 # Lets "python script.py" find the common package; PyInstaller bundles it anyway.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+from common.speeds import MIN_GAP_S, end_speed
 from common.twins import (
     IMAGE_HASHES,
     add_manual_twins,
@@ -123,6 +124,14 @@ def find_bounds_and_interpolate(pairs, ms):
     # Past the last pair the loop ends on the last segment, before the first on the first
     time_diff_ratio = (ms - lower[0]) / (upper[0] - lower[0])
     return lower[1] + time_diff_ratio * (upper[1] - lower[1])
+
+
+def end_timecode(timecodes, source_end):
+    """The pair for the end of the source, source_end ms, at the speed of the last
+    pairs (see end_speed); the first timecode is not a pair but the start at speed 1."""
+    last_source, last_target = timecodes[-1]
+    speed = end_speed(timecodes[1:], MIN_GAP_S * 1000)
+    return [source_end - 1, (source_end - last_source) * speed + last_target - 1]
 
 
 def process_subtitles(input_file, output_file, pairs):
@@ -392,16 +401,8 @@ def main():
     new_start_timecode = timecodes[0][0] - timecodes[0][1]
     timecodes.insert(0, [new_start_timecode, 1])
 
-    # Final timecode to keep the speed of the last safe segment until the end
-    timecodes_last_index = len(timecodes) - 1
-    last_safe_speed = (
-        timecodes[timecodes_last_index][1] - timecodes[timecodes_last_index - 1][1]
-    ) / (timecodes[timecodes_last_index][0] - timecodes[timecodes_last_index - 1][0])
-    source_end = source_duration * 1000  # sec to ms
-    new_end = (
-        (source_end - timecodes[timecodes_last_index][0]) * last_safe_speed
-    ) + timecodes[timecodes_last_index][1]
-    timecodes.append([source_end - 1, new_end - 1])
+    # Final timecode to keep the speed of the last pairs until the end
+    timecodes.append(end_timecode(timecodes, source_duration * 1000))
 
     # Generate subtitles, force them to be srt
     output_sub_path = process_subtitles(

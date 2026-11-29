@@ -1177,3 +1177,14 @@ def test_ask_audio_reference_tells_the_offset(monkeypatch, capsys, offset, said)
     audio.ask_audio_reference(offset)
 
     assert said in capsys.readouterr().out
+
+
+def test_subtitles_end_at_the_speed_since_the_last_missing_scene():
+    # start at speed 1, then 1x pairs with the last one a frame (40 ms) late
+    timecodes = [[-500, 1], [500, 1000], [60500, 61000], [66500, 67040]]
+    last_source, last_target = 66500, 67040
+    speed = (last_target - 1000) / (last_source - 500)
+    assert subs.end_timecode(timecodes, 600000) == [
+        599999,
+        (600000 - last_source) * speed + last_target - 1,
+    ]
