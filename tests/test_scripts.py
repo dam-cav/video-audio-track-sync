@@ -506,6 +506,16 @@ def test_source_cuts_takes_the_last_run_after_the_gap():
     assert cut_case([0, 5, 1, 1, 7, 5, 6]) == {26000: 25000}
 
 
+def test_source_cuts_is_not_moved_by_a_stray_frame():
+    # cut at 22; the frame at 25 looks like the scene before the gap
+    assert cut_case([0, 0, 4, 4, 5, 1, 6]) == {26000: 22000}
+
+
+def test_source_cuts_without_a_cut_most_frames_agree_with():
+    # one frame like the scene after the gap among frames of the scene before it
+    assert cut_case([0, 0, 4, 1, 1, 1, 2]) == {}
+
+
 def test_source_cuts_leaves_long_gaps_to_the_repeat():
     assert cut_case([0, 0, 1, 1, 5, 5, 6], target_end=42) == {}
 

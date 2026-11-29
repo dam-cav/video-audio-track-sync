@@ -255,8 +255,10 @@ def source_cuts(twins, source_frame_infos, target_frame_infos, sample_source):
     seconds. At the typical speed, a frame before the cut belongs in the target
     shot that runs that long after the first pair, a frame after it in the shot
     that runs that long before the next pair: the frame goes with the side whose
-    shot looks clearly closer (by a tenth of the hash bits). The cut is where the
-    last run of frames of the side after the gap starts. Returns {audio sample of
+    shot looks clearly closer (by a tenth of the hash bits). The cut is the frame
+    of the side after the gap that the fewest frames disagree with (a frame of
+    the side before it later, or of the side after it earlier), when they are fewer
+    than the frames of the side after it. Returns {audio sample of
     the next pair: audio sample of the cut}.
     """
     typical = typical_speed(
@@ -306,13 +308,15 @@ def source_cuts(twins, source_frame_infos, target_frame_infos, sample_source):
                 sides.append((sample, "after"))
             elif to_before < to_after - margin:
                 sides.append((sample, "before"))
-        cut = None
-        for sample, side in sides:
-            if side == "before":
-                cut = None
-            elif cut is None:
-                cut = sample
-        if cut is not None:
+
+        # the cut that the fewest frames disagree with: a few frames that look like
+        # the wrong side must not move it; with no cut every frame after disagrees
+        def disagreeing(cut, sides=sides):
+            return sum((side == "after") == (sample < cut) for sample, side in sides)
+
+        afters = [sample for sample, side in sides if side == "after"]
+        cut = min(afters, key=disagreeing, default=None)
+        if cut is not None and disagreeing(cut) < len(afters):
             cuts[int(source_frame_infos[second["main"]]["audio_sample"])] = cut
     return cuts
 
