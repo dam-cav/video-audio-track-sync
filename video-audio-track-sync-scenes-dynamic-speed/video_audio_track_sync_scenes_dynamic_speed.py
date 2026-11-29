@@ -158,16 +158,25 @@ def frame_index_to_timecodes(
     return timecodes
 
 
+# ffmpeg decodes the packets one after the other whatever their timestamps; this
+# inserts silence where the timestamps jump forward by more than 0.1 s
+FILL_TIMESTAMP_HOLES = "aresample=async=1"
+
+
 def audio_extract_command(ffmpeg, source_path, pad_samples=0):
     """Command that extracts the first audio track to source_path + ".wav", with
     pad_samples of silence in front.
 
     32-bit float WAV keeps the decoded audio as it is until the one lossy
     encoding at the end, and its length is exact; RF64 lifts the 4 GB limit.
+    Holes in the timestamps of the track (recordings with lost packets) are
+    filled with silence, or the audio after them would come early.
     """
-    filter_args = ["-af", f"adelay=delays={pad_samples}S:all=1"] if pad_samples else []
+    filters = FILL_TIMESTAMP_HOLES
+    if pad_samples:
+        filters += f",adelay=delays={pad_samples}S:all=1"
     return [
-        ffmpeg, "-i", source_path, "-map", "0:a:0", "-vn", *filter_args,
+        ffmpeg, "-i", source_path, "-map", "0:a:0", "-vn", "-af", filters,
         "-c:a", "pcm_f32le", "-rf64", "auto", f"{source_path}.wav",
     ]  # fmt: skip
 
@@ -456,7 +465,8 @@ def sync_audio_command(ffmpeg, path):
     the voices, which differ."""
     return [
         ffmpeg, "-v", "error", "-i", path, "-map", "0:a:0", "-ac", "1",
-        "-ar", str(SYNC_RATE), "-af", "highpass=f=200", "-f", "f32le", "-",
+        "-ar", str(SYNC_RATE), "-af", f"{FILL_TIMESTAMP_HOLES},highpass=f=200",
+        "-f", "f32le", "-",
     ]  # fmt: skip
 
 

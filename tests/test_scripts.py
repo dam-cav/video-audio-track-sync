@@ -3,6 +3,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+import numpy as np
 import pysubs2
 import pytest
 from PIL import Image
@@ -196,9 +197,39 @@ def test_fixed_speed_frame_images_match_their_frame_info(tmp_path, duration):
 
 def test_audio_extract_command_writes_float_wav():
     assert audio.audio_extract_command("ffmpeg", "in.mkv") == [
-        "ffmpeg", "-i", "in.mkv", "-map", "0:a:0", "-vn",
+        "ffmpeg", "-i", "in.mkv", "-map", "0:a:0", "-vn", "-af", "aresample=async=1",
         "-c:a", "pcm_f32le", "-rf64", "auto", "in.mkv.wav",
     ]  # fmt: skip
+
+
+@pytest.mark.parametrize("command", ["extract", "sync"])
+def test_audio_commands_fill_holes_in_the_timestamps(tmp_path, command):
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("ffmpeg/ffprobe not installed")
+    # 3 s of tone with the packets from 1 s to 1.5 s lost: the timestamps jump
+    video = tmp_path / "hole.mkv"
+    subprocess.run(
+        [
+            "ffmpeg", "-loglevel", "error",
+            "-f", "lavfi", "-i", "sine=sample_rate=8000:duration=3",
+            "-af", "aselect='not(between(t,1,1.5))'", "-c:a", "pcm_s16le", str(video),
+        ],
+        check=True,
+    )  # fmt: skip
+
+    if command == "extract":
+        args = audio.audio_extract_command("ffmpeg", str(video))
+        subprocess.run(["ffmpeg", "-loglevel", "error", *args[1:]], check=True)
+        assert get_duration(f"{video}.wav") == pytest.approx(3, abs=0.01)
+    else:
+        args = audio.sync_audio_command("ffmpeg", str(video))
+        samples = np.frombuffer(
+            subprocess.run(args, capture_output=True, check=True).stdout, np.float32
+        )
+        assert len(samples) == pytest.approx(3 * audio.SYNC_RATE, abs=80)
+        # the hole is silence and the tone after it stays at its time
+        hole = samples[int(1.1 * audio.SYNC_RATE) : int(1.4 * audio.SYNC_RATE)]
+        assert np.abs(hole).max() < 1e-3
 
 
 @pytest.mark.parametrize(
@@ -264,7 +295,7 @@ def test_audio_extract_command_padding_adds_silence(tmp_path):
     command = audio.audio_extract_command("ffmpeg", str(video), 22050)
     subprocess.run(["ffmpeg", "-loglevel", "error", *command[1:]], check=True)
 
-    assert "adelay=delays=22050S:all=1" in command
+    assert "adelay=delays=22050S:all=1" in command[command.index("-af") + 1]
     # 22050 samples at 44.1 kHz are 0.5 s
     assert get_duration(f"{video}.wav") == pytest.approx(1.5, abs=0.001)
 
