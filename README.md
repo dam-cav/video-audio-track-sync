@@ -55,6 +55,8 @@ video_audio_track_sync_scenes_dynamic_speed -sp source.mkv -tp target.mkv
 
 Target scenes that the source lacks, including a target that starts before the source, are silent by default; `-ms target` fills them with the audio of the target instead, brought to the loudness of the source audio.
 
+The frame pairs do not tell where the source cuts between the last pair before such a scene and the first one after it, so that piece of source audio plays twice: right after the first pair and again ending on the second. One of the two is in the right place; the other may hold a few words early or late around the cut.
+
 Some files have their audio a little late or early compared to their own picture, which the frame pairs cannot see. The script compares the retimed audio with the audio of the target, as dubs share music and effects. That tells how far apart the two audios are, not which file is off: when they differ by more than 80 ms, it asks whether the target (move the source audio to match it) or the source (leave it where the pairs put it) is right. `-ar target|source` answers in advance; `source` skips the comparison.
 
 The fixed-speed script does not measure it: `-sm <ms>` moves its result by hand, negative for earlier (`-sm -500` for a source audio half a second late).

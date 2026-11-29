@@ -196,28 +196,42 @@ def split_missing_scenes(timecodes):
     """Find the target scenes that have no source counterpart.
 
     A segment that needs a speedup above 1.5 means the target has a scene the
-    source lacks: the source keeps the speed of the previous segment and the rest
-    of the target segment is missing. rubberband cannot jump over it (it maps
-    whole chunks of a few hundred samples and drops a pair in the same chunk as
-    the next one), so the timecodes are cut there into parts stretched one by one.
-    Returns the parts, lists of [source, target] pairs, and the missing spans as
+    source lacks. Where the source cuts inside the segment is unknown: it holds
+    the end of the scene before the gap and the start of the one after it. So the
+    whole source segment plays twice at the speed of the previous segment: once
+    from the first pair, once ending on the next pair (shortened if the two would
+    overlap), and the target in between is missing. rubberband cannot jump over a
+    gap (it maps whole chunks of a few hundred samples and drops a pair in the same
+    chunk as the next one), so the timecodes are cut there into parts stretched
+    one by one. Returns the parts, lists of [source, target] pairs, the missing
+    spans and the spans around them that hold a repeated source segment, as
     (start, end) target samples. Every part but the last ends with the pair of the
     end of its source audio.
     """
     parts = [[list(timecodes[0])]]
-    missing = []
+    missing, repeated = [], []
     previous_speed = 1
     for (source, target), (next_source, next_target) in itertools.pairwise(timecodes):
         speed = (next_target - target) / (next_source - source)
         if speed > 1.5:
             source_part_end = round((next_source - source) * previous_speed + target)
             parts[-1].append([next_source, source_part_end])
-            missing.append((source_part_end, next_target))
-            parts.append([[next_source, next_target]])
+            # the repeat starts where the first play ends at the latest
+            repeat_source = max(
+                source,
+                next_source - round((next_target - source_part_end) / previous_speed),
+            )
+            repeat_start = next_target - round(
+                (next_source - repeat_source) * previous_speed
+            )
+            if repeat_start > source_part_end:
+                missing.append((source_part_end, repeat_start))
+            repeated.append((target, next_target))
+            parts.append([[repeat_source, repeat_start], [next_source, next_target]])
         else:
             previous_speed = speed
             parts[-1].append([next_source, next_target])
-    return parts, missing
+    return parts, missing, repeated
 
 
 def plan_parts(parts, source_length, stretched_samples):
@@ -765,7 +779,7 @@ def main():
 
     # no pair for the end: rubberband keeps the speed of the last pair, see the ratio
     end_pairs = timecodes[-2:]
-    parts, missing_scenes = split_missing_scenes(timecodes)
+    parts, missing_scenes, repeated_spans = split_missing_scenes(timecodes)
     if pad_samples:
         # the target starts before the source: its first samples are missing too
         missing_scenes.insert(0, (0, pad_samples))
@@ -855,9 +869,10 @@ def main():
             source_sync,
             target_sync,
             SYNC_RATE,
+            # half of each repeated segment is out of place
             [
                 (start / source_audio_hz, end / source_audio_hz)
-                for start, end in missing_scenes
+                for start, end in missing_scenes + repeated_spans
             ],
         )
         if measured is None:

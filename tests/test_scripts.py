@@ -399,29 +399,38 @@ def test_stretch_filter_keeps_stereo_channels_together(tmp_path):
 
 
 def test_split_missing_scenes_keeps_the_previous_speed_and_marks_the_rest():
-    parts, missing = audio.split_missing_scenes(
+    parts, missing, repeated = audio.split_missing_scenes(
         [[0, 0], [100, 125], [200, 1000], [300, 1125], [400, 3000]]
     )
 
-    # 100 -> 200 needs 8.75x: the source keeps 1.25x until 250, 250-1000 is missing;
-    # 300 -> 400 needs 18.75x: again 1.25x until 1250, 1250-3000 is missing
+    # 100 -> 200 needs 8.75x: the source keeps 1.25x until 250, and plays again at
+    # 1.25x to end on 1000: 875-1000; 250-875 is missing. Same for 300 -> 400.
     assert parts == [
         [[0, 0], [100, 125], [200, 250]],
-        [[200, 1000], [300, 1125], [400, 1250]],
-        [[400, 3000]],
+        [[100, 875], [200, 1000], [300, 1125], [400, 1250]],
+        [[300, 2875], [400, 3000]],
     ]
-    assert missing == [(250, 1000), (1250, 3000)]
+    assert missing == [(250, 875), (1250, 2875)]
+    assert repeated == [(125, 1000), (1125, 3000)]
 
 
 def test_split_missing_scenes_with_a_short_source_part():
-    parts, missing = audio.split_missing_scenes([[0, 0], [100, 100], [101, 900]])
+    parts, missing, _ = audio.split_missing_scenes([[0, 0], [100, 100], [101, 900]])
 
-    assert parts == [[[0, 0], [100, 100], [101, 101]], [[101, 900]]]
-    assert missing == [(101, 900)]
+    assert parts == [[[0, 0], [100, 100], [101, 101]], [[100, 899], [101, 900]]]
+    assert missing == [(101, 899)]
+
+
+def test_split_missing_scenes_shortens_a_repeat_that_would_overlap():
+    # 1.6x: the first play ends at 200, the repeat may only use the last 60
+    parts, missing, _ = audio.split_missing_scenes([[0, 0], [100, 100], [200, 260]])
+
+    assert parts == [[[0, 0], [100, 100], [200, 200]], [[140, 200], [200, 260]]]
+    assert missing == []
 
 
 def test_split_missing_scenes_without_missing_scenes_gives_one_part():
-    parts, missing = audio.split_missing_scenes([[0, 1], [100, 110], [200, 220]])
+    parts, missing, _ = audio.split_missing_scenes([[0, 1], [100, 110], [200, 220]])
 
     assert parts == [[[0, 1], [100, 110], [200, 220]]]
     assert missing == []
@@ -460,12 +469,12 @@ def test_parts_stretch_the_source_exactly_around_a_missing_scene(tmp_path):
     )  # fmt: skip
     # 1.1x until 5 s of the source, then 2.5 s of the target are missing from it,
     # then 1x: the source part before the gap must end at 5.5 s, not be stretched
-    # over the gap
+    # over the gap, and play again to end at 7.5 s
     timecodes = [
         [0, 0], [120000, 132000], [200000, 220000], [240000, 360000], [360000, 480000],
     ]  # fmt: skip
-    parts, missing = audio.split_missing_scenes(timecodes)
-    assert missing == [(264000, 360000)]
+    parts, missing, _ = audio.split_missing_scenes(timecodes)
+    assert missing == [(264000, 316000)]
     plans = audio.plan_parts(
         parts, 10 * rate, audio.stretched_length(timecodes, 10 * rate)
     )
@@ -513,8 +522,8 @@ def test_parts_stretch_the_source_exactly_around_a_missing_scene(tmp_path):
         spectrum = np.abs(np.fft.rfft(window, 1 << 16))
         return (np.argmax(spectrum) * rate / (1 << 16) - 200) / 180
 
-    played = [source_second(t) for t in (2, 4, 5.3, 8, 11)]
-    expected = [2 / 1.1, 4 / 1.1, 5.3 / 1.1, 5.5, 8.5]
+    played = [source_second(t) for t in (2, 4, 5.3, 7, 8, 11)]
+    expected = [2 / 1.1, 4 / 1.1, 5.3 / 1.1, 5 - 0.5 / 1.1, 5.5, 8.5]
     assert played == pytest.approx(expected, abs=0.03)
     assert len(samples) == pytest.approx(12.5 * rate, abs=0.01 * rate)
 
