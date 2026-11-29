@@ -103,9 +103,12 @@ def get_audio_hz(video_path, ffprobe="ffprobe"):
 
 
 def get_audio_start(video_path, ffprobe="ffprobe"):
-    """Time in seconds at which the first audio track starts."""
+    """Seconds from the start of the file to that of its first audio track.
+
+    ffmpeg moves every stream back by the start of the file (that of its first
+    stream), so frame times count from there, not from 0."""
     print("Getting audio start time via ffprobe...")
-    start = probe(
+    audio = probe(
         ffprobe,
         video_path,
         "-select_streams",
@@ -113,7 +116,10 @@ def get_audio_start(video_path, ffprobe="ffprobe"):
         "-show_entries",
         "stream=start_time",
     )
-    return 0.0 if start == "N/A" else float(start)
+    file = probe(ffprobe, video_path, "-show_entries", "format=start_time")
+    if "N/A" in (audio, file):
+        return 0.0
+    return float(audio) - float(file)
 
 
 def get_audio_ext(video_path, ffprobe="ffprobe"):

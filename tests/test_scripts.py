@@ -320,7 +320,10 @@ def test_process_subtitles_drops_lines_before_the_target_start(tmp_path):
     ]
 
 
-def test_audio_samples_count_from_the_start_of_the_audio_track(tmp_path):
+# the whole file may start later than 0 too (MPEG-PS captures): ffmpeg moves every
+# stream back by the start of the first one, so only the difference counts
+@pytest.mark.parametrize("file_start", [0, 0.3])
+def test_audio_samples_count_from_the_start_of_the_audio_track(tmp_path, file_start):
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         pytest.skip("ffmpeg/ffprobe not installed")
     # red for 1 s then green, with the audio starting 0.5 s after the video
@@ -332,7 +335,7 @@ def test_audio_samples_count_from_the_start_of_the_audio_track(tmp_path):
             "color=s=64x48:r=25:d=2,format=rgb24,geq=r='lt(T,1)*255':g='gte(T,1)*255':b=0",
             "-itsoffset", "0.5", "-f", "lavfi", "-i", "sine=sample_rate=48000:duration=2",
             "-map", "0", "-map", "1", "-c:v", "mpeg4", "-q:v", "2", "-c:a", "flac",
-            str(video),
+            "-output_ts_offset", str(file_start), str(video),
         ],
         check=True,
     )  # fmt: skip
